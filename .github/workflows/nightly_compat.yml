@@ -49,5 +49,5 @@ jobs:
           # Verify capability sandbox rejects FsCap with HTTP 403
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:18090/api/lang/run \
             -H 'Content-Type: application/json' \
-            -d '{"source":"fn main() -> Int { let f = fs_sandbox(\"/tmp\"); 0 }","lang":"en"}')
+            -d '{"source":"fn main() -> Int {\n    let f = fs_sandbox(\"/tmp\")\n    0\n}","lang":"en"}')
           test "$STATUS" = "403"
