@@ -1,0 +1,20 @@
+// title: Global i18n, exact Money & ClockCap
+// description: Exact ISO 4217 integer money arithmetic (VAT + currency conversion), CLDR dates with IANA DST, ICU plurals, and Accept-Language negotiation.
+fn main() -> String {
+    let clk = clock_fixed(1764860356000)
+    let now_ms = clock_now_ms(clk)
+
+    let price = money_parse("120.00", "EUR")
+    let with_vat = money_mul(price, "1.21")
+    let in_jpy = money_convert(with_vat, "162.5", "JPY")
+
+    print("EUR (es-ES): " + money_format("es-ES", with_vat, "symbol"))
+    print("EUR (fr-FR): " + money_format("fr-FR", with_vat, "symbol"))
+    print("JPY (ja-JP): " + money_format("ja-JP", in_jpy, "symbol"))
+    print("Date (de-DE): " + i18n_format_date("de-DE", now_ms, "Europe/Berlin", "full"))
+    print("Date (ja-JP): " + i18n_format_date("ja-JP", now_ms, "Asia/Tokyo", "full"))
+    print("Plural (en-US): " + i18n_format_message("en-US", "{n, plural, =0 {no pets} one {# pet} other {# pets}}", "{\"n\":3}"))
+    print("Negotiated: " + i18n_negotiate_lang("fr-CA;q=0.9, es;q=0.8", ["en", "es", "fr"], "en"))
+
+    return money_format("es-ES", with_vat, "symbol")
+}

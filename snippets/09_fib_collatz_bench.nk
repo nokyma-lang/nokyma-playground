@@ -1,0 +1,32 @@
+// title: Benchmark: fib + Collatz
+// description: Scalar recursion and nested loops. Try "Native AOT vs VM" to compare the bytecode VM with the gcc -O3 binary.
+fn fib(n: Int) -> Int {
+    if n <= 1 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn collatz_steps(limit: Int) -> Int
+    requires limit > 0
+{
+    let mut i = 1
+    let mut total = 0
+    while i <= limit {
+        let mut n = i
+        while n > 1 {
+            if n % 2 == 0 {
+                n = n / 2
+            } else {
+                n = n * 3 + 1
+            }
+            total = total + 1
+        }
+        i = i + 1
+    }
+    return total
+}
+
+fn main() -> Int {
+    return fib(22) + collatz_steps(3000)
+}

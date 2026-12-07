@@ -1,0 +1,24 @@
+// title: Sum types and pattern matching
+// description: Algebraic data types with payloads, exhaustive match as an expression and safe division without exceptions.
+type Outcome = Ok(Int) | Err(String)
+
+fn safe_div(a: Int, b: Int) -> Outcome {
+    if b == 0 {
+        return Outcome::Err("division by zero")
+    }
+    return Outcome::Ok(a / b)
+}
+
+fn describe(o: Outcome) -> String {
+    return match o {
+        Outcome::Ok(v) => "ok: " + to_string(v),
+        Outcome::Err(reason) => "error: " + reason,
+    }
+}
+
+fn main() -> String {
+    print(describe(safe_div(84, 2)))
+    let last = describe(safe_div(1, 0))
+    print(last)
+    return last
+}

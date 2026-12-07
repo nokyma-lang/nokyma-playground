@@ -1,0 +1,37 @@
+// title: Interfaces and impl
+// description: First-class interfaces with contracts inherited by every implementation and static dispatch.
+type Amount = Int where value > 0
+
+interface Shipping {
+    fn cost(borrow self: Self, weight: Amount) -> Int
+        ensures result >= 0
+}
+
+struct Courier {
+    base: Int,
+}
+
+struct Drone {
+    per_kg: Int,
+}
+
+impl Shipping for Courier {
+    fn cost(borrow self: Self, weight: Amount) -> Int {
+        return self.base + weight
+    }
+}
+
+impl Shipping for Drone {
+    fn cost(borrow self: Self, weight: Amount) -> Int {
+        return self.per_kg * weight
+    }
+}
+
+fn main() -> Int {
+    let c = Courier { base: 5 }
+    let d = Drone { per_kg: 3 }
+    let a = c.cost(4)
+    let b = d.cost(4)
+    print("courier=" + to_string(a) + " drone=" + to_string(b))
+    return a + b
+}

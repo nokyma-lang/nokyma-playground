@@ -1,0 +1,19 @@
+// title: Refinement types and contracts
+// description: Refined types (where clauses) plus requires/ensures contracts that are checked at every call boundary.
+type PositiveInt = Int where value > 0
+type Percent = Float where value >= 0.0 and value <= 100.0
+
+fn apply_discount(price: PositiveInt, pct: Percent) -> Float
+    requires price < 1000000
+    ensures result >= 0.0
+{
+    return to_float(price) * (100.0 - pct) / 100.0
+}
+
+fn main() -> Float {
+    let price: PositiveInt = 250
+    let pct: Percent = 15.0
+    let total = apply_discount(price, pct)
+    print("250 with 15% off = " + to_string(total))
+    return total
+}

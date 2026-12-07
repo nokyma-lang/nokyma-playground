@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nokyma Playground — PetShop CQRS, Language Lab &amp; Global i18n</title>
+  <meta name="description" content="Interactive web playground for the Nokyma AI-First programming language: live PostgreSQL+Outbox+MongoDB CQRS PetShop demo, automated scenario runner, sandboxed compiler lab, and global i18n studio." />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">Nk</span>
+      <div>
+        <h1>Nokyma Playground</h1>
+        <span class="brand-sub" data-i18n="brandSub">AI-First Language &amp; CQRS Live Lab</span>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div id="petshop-status" class="status-chip" aria-live="polite">
+        <span class="status-dot" id="petshop-dot"></span>
+        <span id="petshop-status-text" data-i18n="checking">Checking…</span>
+      </div>
+
+      <label class="sr-only" for="lang-select" data-i18n="language">Language</label>
+      <select id="lang-select" class="select-control" aria-label="UI and Compiler Language">
+        <option value="en">English (en)</option>
+        <option value="es">Español (es)</option>
+        <option value="fr">Français (fr)</option>
+        <option value="de">Deutsch (de)</option>
+        <option value="pt">Português (pt)</option>
+        <option value="it">Italiano (it)</option>
+        <option value="ja">日本語 (ja)</option>
+        <option value="zh">中文 (zh)</option>
+      </select>
+
+      <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <nav class="tabbar" role="tablist" aria-label="Playground views">
+    <button id="tab-btn-petshop" class="tab-btn active" role="tab" aria-selected="true" data-tab="petshop" data-i18n="tabPetshop">PetShop Live</button>
+    <button id="tab-btn-scenarios" class="tab-btn" role="tab" aria-selected="false" data-tab="scenarios" data-i18n="tabScenarios">Scenario Runner</button>
+    <button id="tab-btn-lab" class="tab-btn" role="tab" aria-selected="false" data-tab="lab" data-i18n="tabLab">Language Lab</button>
+    <button id="tab-btn-i18n" class="tab-btn" role="tab" aria-selected="false" data-tab="i18n" data-i18n="tabI18n">i18n Studio</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: PETSHOP LIVE -->
+    <section id="panel-petshop" class="tab-panel active" role="tabpanel">
+      <div class="stats-grid">
+        <article class="stat-card">
+          <div class="stat-label" data-i18n="statPg">PostgreSQL Write Model</div>
+          <div id="stat-pg-val" class="stat-value">—</div>
+          <div class="stat-meta" data-i18n="statPgSub">ACID + unique PgTx</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-label" data-i18n="statMongo">MongoDB Read Model</div>
+          <div id="stat-mongo-val" class="stat-value">—</div>
+          <div class="stat-meta" data-i18n="statMongoSub">CQRS pets_view</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-label" data-i18n="statOutbox">Outbox Pending</div>
+          <div id="stat-outbox-val" class="stat-value">—</div>
+          <div class="stat-meta" id="stat-stage-val">stage: —</div>
+        </article>
+      </div>
+
+      <div id="cqrs-flow" class="cqrs-flow" aria-label="CQRS pipeline flow">
+        <span class="flow-node" id="flow-http">HTTP REST</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-node" id="flow-pg">PostgreSQL + Outbox (unique PgTx)</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-node" id="flow-relay">Outbox Relay</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-node" id="flow-mongo">MongoDB CQRS View</span>
+      </div>
+
+      <div class="petshop-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2 data-i18n="petFormTitle">Create / Update Pet</h2>
+            <div class="inline-controls">
+              <select id="token-mode" class="select-control select-sm" aria-label="Auth token mode">
+                <option value="server" data-i18n="tokServer">Server token</option>
+                <option value="custom" data-i18n="tokCustom">Custom token</option>
+                <option value="none" data-i18n="tokNone">No token (401 demo)</option>
+              </select>
+              <input id="custom-token" class="input-control input-sm hidden" type="text" placeholder="X-Nokyma-Token" />
+            </div>
+          </div>
+
+          <form id="pet-form" class="form-grid" novalidate>
+            <div class="field">
+              <label for="pet-id" data-i18n="fieldId">ID (optional for POST)</label>
+              <input id="pet-id" class="input-control" type="text" placeholder="pet-luna" />
+            </div>
+            <div class="field">
+              <label for="pet-name" data-i18n="fieldName">Name</label>
+              <input id="pet-name" class="input-control" type="text" placeholder="Luna" />
+            </div>
+            <div class="field">
+              <label for="pet-category" data-i18n="fieldCategory">Category</label>
+              <input id="pet-category" class="input-control" type="text" placeholder="cat" />
+            </div>
+            <div class="field">
+              <label for="pet-price" data-i18n="fieldPrice">Price (&gt; 0; try -5 for Perceus rollback)</label>
+              <input id="pet-price" class="input-control" type="text" placeholder="95.50" />
+            </div>
+            <div class="field">
+              <label for="pet-status" data-i18n="fieldStatus">Status</label>
+              <select id="pet-status" class="select-control">
+                <option value="available">available</option>
+                <option value="reserved">reserved</option>
+                <option value="sold">sold</option>
+              </select>
+            </div>
+            <div class="form-actions">
+              <button id="btn-create-pet" type="submit" class="btn btn-primary" data-i18n="btnCreate">POST /pets</button>
+              <button id="btn-update-pet" type="button" class="btn btn-secondary" data-i18n="btnUpdate">PUT /pets/:id</button>
+              <button id="btn-flush-outbox" type="button" class="btn btn-ghost" data-i18n="btnFlush">Flush Outbox</button>
+              <button id="btn-refresh-pets" type="button" class="btn btn-ghost" data-i18n="btnRefresh">Refresh</button>
+            </div>
+          </form>
+
+          <div id="pet-feedback" class="feedback hidden" aria-live="polite"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 data-i18n="catalogTitle">CQRS Read Catalog (MongoDB)</h2>
+            <div class="inline-controls">
+              <label class="sr-only" for="quote-currency">Quote currency</label>
+              <select id="quote-currency" class="select-control select-sm" aria-label="Quote currency">
+                <option value="EUR">EUR</option>
+                <option value="USD">USD</option>
+                <option value="GBP">GBP</option>
+                <option value="JPY">JPY</option>
+                <option value="MXN">MXN</option>
+                <option value="BRL">BRL</option>
+                <option value="INR">INR</option>
+                <option value="CHF">CHF</option>
+              </select>
+              <span id="catalog-count" class="badge">0</span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th data-i18n="colName">Name</th>
+                  <th data-i18n="colCategory">Category</th>
+                  <th data-i18n="colPrice">Price</th>
+                  <th data-i18n="colStatus">Status</th>
+                  <th data-i18n="colActions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="pets-tbody">
+                <tr><td colspan="6" class="muted" data-i18n="emptyCatalog">No pets loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <details class="card inspector-card" open>
+        <summary class="card-head">
+          <h2 data-i18n="inspectorTitle">HTTP Request / Response Inspector</h2>
+          <button id="btn-clear-log" type="button" class="btn btn-ghost btn-sm" data-i18n="btnClear">Clear</button>
+        </summary>
+        <div id="http-log" class="http-log"></div>
+      </details>
+    </section>
+
+    <!-- TAB 2: SCENARIO RUNNER -->
+    <section id="panel-scenarios" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="scnTitle">Automated PetShop CQRS &amp; Safety Scenarios</h2>
+            <p class="muted" data-i18n="scnSub">Runs real HTTP traffic against the Nokyma PetShop backend to verify ACID transactions, Perceus rollback, JsonDoc single-pass validation, constant-time auth, CQRS convergence, and localized errors.</p>
+          </div>
+          <div class="inline-controls">
+            <button id="btn-run-scenarios" class="btn btn-primary" type="button" data-i18n="btnRunScenarios">Run All Scenarios</button>
+            <button id="btn-copy-report" class="btn btn-secondary" type="button" data-i18n="btnCopyReport">Copy Markdown Report</button>
+          </div>
+        </div>
+        <div id="scn-summary" class="summary-bar hidden" aria-live="polite"></div>
+        <div id="scn-list" class="scn-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LANGUAGE LAB -->
+    <section id="panel-lab" class="tab-panel" role="tabpanel">
+      <div class="lab-toolbar card">
+        <div class="inline-controls">
+          <label for="snippet-select" class="sr-only">Snippet</label>
+          <select id="snippet-select" class="select-control"></select>
+        </div>
+        <div class="inline-controls wrap">
+          <button id="btn-check" class="btn btn-secondary" type="button" data-i18n="btnCheck">Check</button>
+          <button id="btn-run" class="btn btn-primary" type="button" data-i18n="btnRun">Run (VM)</button>
+          <button id="btn-inspect" class="btn btn-ghost" type="button" data-i18n="btnInspect">Inspect</button>
+          <button id="btn-disasm" class="btn btn-ghost" type="button" data-i18n="btnDisasm">Disasm</button>
+          <button id="btn-emit-c" class="btn btn-ghost" type="button" data-i18n="btnEmitC">Emit C11</button>
+          <button id="btn-native" class="btn btn-secondary" type="button" data-i18n="btnNative">Native AOT vs VM</button>
+        </div>
+      </div>
+
+      <div class="lab-grid">
+        <div class="card editor-card">
+          <div class="card-head">
+            <span class="mono muted" id="snippet-desc">playground.nk</span>
+            <span class="muted text-xs">Ctrl/Cmd + Enter</span>
+          </div>
+          <div class="editor-shell">
+            <pre id="editor-gutter" class="editor-gutter" aria-hidden="true">1</pre>
+            <textarea id="code-editor" class="code-editor" spellcheck="false" autocomplete="off" aria-label="Nokyma source code"></textarea>
+          </div>
+        </div>
+
+        <div class="card output-card">
+          <div class="card-head">
+            <h2 data-i18n="outputTitle">Compiler &amp; Runtime Output</h2>
+            <span id="lab-elapsed" class="badge hidden">0 ms</span>
+          </div>
+          <div id="lab-output" class="lab-output" aria-live="polite">
+            <p class="muted" data-i18n="labHint">Choose a snippet and run Check, Run, Inspect, or Native AOT vs VM.</p>
+          </div>
+          <div id="explain-box" class="explain-box hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: i18n STUDIO -->
+    <section id="panel-i18n" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="i18nStudioTitle">Global i18n Studio (powered by nokyma-i18n)</h2>
+            <p class="muted" data-i18n="i18nStudioSub">Execute real Nokyma code using exact ISO 4217 Money arithmetic, CLDR locales, IANA time zones with DST, ICU MessageFormat plurals, and RFC 4647 Accept-Language negotiation.</p>
+          </div>
+          <button id="btn-run-i18n" class="btn btn-primary" type="button" data-i18n="btnRunI18n">Evaluate in Nokyma VM</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="i18n-locale">Locale</label>
+            <select id="i18n-locale" class="select-control">
+              <option value="en-US">en-US</option>
+              <option value="en-GB">en-GB</option>
+              <option value="en-IN">en-IN (Indian grouping)</option>
+              <option value="es-ES" selected>es-ES</option>
+              <option value="es-MX">es-MX</option>
+              <option value="fr-FR">fr-FR</option>
+              <option value="de-DE">de-DE</option>
+              <option value="de-CH">de-CH</option>
+              <option value="pt-BR">pt-BR</option>
+              <option value="it-IT">it-IT</option>
+              <option value="ja-JP">ja-JP</option>
+              <option value="zh-CN">zh-CN</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="i18n-amount">Amount (exact decimal)</label>
+            <input id="i18n-amount" class="input-control" type="text" value="1234.56" />
+          </div>
+          <div class="field">
+            <label for="i18n-currency">Currency (ISO 4217)</label>
+            <select id="i18n-currency" class="select-control">
+              <option value="EUR">EUR</option>
+              <option value="USD">USD</option>
+              <option value="GBP">GBP</option>
+              <option value="JPY">JPY (0 digits)</option>
+              <option value="KWD">KWD (3 digits)</option>
+              <option value="INR">INR</option>
+              <option value="CHF">CHF</option>
+              <option value="BRL">BRL</option>
+              <option value="MXN">MXN</option>
+              <option value="CNY">CNY</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="i18n-tz">IANA Time Zone</label>
+            <select id="i18n-tz" class="select-control">
+              <option value="Europe/Madrid">Europe/Madrid</option>
+              <option value="America/New_York">America/New_York</option>
+              <option value="America/Los_Angeles">America/Los_Angeles</option>
+              <option value="Asia/Tokyo">Asia/Tokyo</option>
+              <option value="Asia/Kolkata">Asia/Kolkata</option>
+              <option value="Australia/Sydney">Australia/Sydney</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="i18n-iso">ISO 8601 Instant</label>
+            <input id="i18n-iso" class="input-control" type="text" value="2026-07-15T14:30:00Z" />
+          </div>
+          <div class="field">
+            <label for="i18n-count">Plural count (n)</label>
+            <input id="i18n-count" class="input-control" type="number" value="3" />
+          </div>
+        </div>
+
+        <div id="i18n-results" class="i18n-results"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Nokyma AI-First Language</span>
+    <span class="sep">·</span>
+    <a href="https://nokyma-lang.github.io/nokyma/" target="_blank" rel="noopener">API Docs Portal</a>
+    <span class="sep">·</span>
+    <a href="https://github.com/nokyma-lang/nokyma" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+// title: Linear types: use after move
+// description: A `unique` value can be consumed only once. Using it after the move is rejected at compile time.
+fn consume(unique m: Matrix) -> Float {
+    return matrix_sum(m)
+}
+
+fn main() -> Float {
+    let m = matrix_fill(2, 2, 1.5)
+    let first = consume(m)
+    // `m` was moved into `consume` above: this is a compile error
+    let second = consume(m)
+    return first + second
+}

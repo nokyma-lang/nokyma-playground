@@ -1,0 +1,10 @@
+[package]
+name = "nokyma-playground"
+version = "0.6.0"
+edition = "2024"
+description = "Interactive 8-language Web Playground, sandboxed nokymac execution server, and PetShop CQRS proxy for the Nokyma language."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nokyma-lang/nokyma-playground"
+homepage = "https://nokyma-lang.github.io/nokyma/"
+
+[dependencies]

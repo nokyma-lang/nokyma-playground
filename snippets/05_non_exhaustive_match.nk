@@ -1,0 +1,14 @@
+// title: Non-exhaustive match
+// description: Pattern matching over sum types must cover every variant; the compiler reports the missing case.
+type Status = Available | Reserved(String) | Sold(Int)
+
+fn label(s: Status) -> String {
+    return match s {
+        Status::Available => "available",
+        Status::Reserved(who) => "reserved by " + who,
+    }
+}
+
+fn main() -> String {
+    return label(Status::Sold(42))
+}

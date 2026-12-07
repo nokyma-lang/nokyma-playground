@@ -1,0 +1,6 @@
+// title: Capabilities: sandbox denial
+// description: This program mints a filesystem capability (FsCap). The playground sandbox refuses to run it; Check and Inspect still work.
+fn main() -> Bool {
+    let fs = fs_sandbox("/tmp/nokyma-playground")
+    return fs_write_text(fs, "note.txt", "hello")
+}

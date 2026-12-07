@@ -1,0 +1,15 @@
+// title: Runtime contract violation
+// description: The 'requires' precondition is enforced by the VM: calling with a negative stock aborts with a contract error.
+fn restock(current: Int, amount: Int) -> Int
+    requires amount > 0
+    ensures result > current
+{
+    return current + amount
+}
+
+fn main() -> Int {
+    let ok = restock(10, 5)
+    print("restock(10, 5) = " + to_string(ok))
+    // This call violates `requires amount > 0`
+    return restock(ok, -3)
+}

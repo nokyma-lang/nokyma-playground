@@ -1,0 +1,12 @@
+// title: Matrix compute with in-place reuse
+// description: Dense f64 matrices; Perceus reuses unique buffers in place (scale, relu) before a matmul reduction.
+fn main() -> Float {
+    let a0 = matrix_fill(32, 32, 1.25)
+    let b = matrix_identity(32)
+    let a1 = matrix_scale(a0, 2.0)
+    let a2 = matrix_relu(a1)
+    let c = matrix_matmul(a2, b)
+    let total = matrix_sum(c)
+    print("sum(relu(2 * A) x I) = " + to_string(total))
+    return total
+}

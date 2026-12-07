@@ -1,0 +1,52 @@
+name: Nightly Compatibility vs nokyma-lang/nokyma
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  repository_dispatch:
+    types: [nokyma-release, nokyma-main-updated]
+  workflow_dispatch:
+
+jobs:
+  compat-smoke:
+    name: Live Sandbox Smoke Test vs Latest nokymac
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout nokyma-playground
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download latest nokymac release (or build main fallback)
+        run: |
+          if curl -fsSL "https://github.com/nokyma-lang/nokyma/releases/latest/download/nokymac-linux-x86_64.tar.gz" -o /tmp/nokymac.tar.gz; then
+            tar -xzf /tmp/nokymac.tar.gz -C /tmp nokymac
+            chmod +x /tmp/nokymac
+            echo "NOKYMAC_BIN=/tmp/nokymac" >> "$GITHUB_ENV"
+          else
+            git clone --depth 1 https://github.com/nokyma-lang/nokyma.git /tmp/nokyma-core
+            cargo build --release --manifest-path /tmp/nokyma-core/Cargo.toml -p nokymac
+            echo "NOKYMAC_BIN=/tmp/nokyma-core/target/release/nokymac" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build nokyma-playground
+        run: cargo build --release
+
+      - name: Run live HTTP sandbox verification
+        run: |
+          PLAYGROUND_BIND=127.0.0.1:18090 NOKYMAC_BIN="$NOKYMAC_BIN" ./target/release/nokyma-playground &
+          PG_PID=$!
+          trap "kill $PG_PID 2>/dev/null || true" EXIT
+          sleep 1
+
+          curl -fsS http://127.0.0.1:18090/api/meta | grep -q '"snippets"'
+          curl -fsS -X POST http://127.0.0.1:18090/api/run \
+            -H 'Content-Type: application/json' \
+            -d '{"code":"fn main() -> Int { 21 * 2 }","lang":"en"}' | grep -q '"42"'
+
+          # Verify capability sandbox rejects FsCap with HTTP 403
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:18090/api/run \
+            -H 'Content-Type: application/json' \
+            -d '{"code":"fn main() -> Int { let f = fs_cap(\"/tmp\"); 0 }","lang":"en"}')
+          test "$STATUS" = "403"

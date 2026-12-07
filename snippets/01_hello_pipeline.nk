@@ -1,0 +1,20 @@
+// title: Hello, pipelines
+// description: Pure functions chained with the |> pipeline operator and string interpolation by concatenation.
+fn double(x: Int) -> Int {
+    return x * 2
+}
+
+fn add(x: Int, y: Int) -> Int {
+    return x + y
+}
+
+fn greet(name: String) -> String {
+    return "Hello, " + name + "!"
+}
+
+fn main() -> Int {
+    print(greet("Nokyma"))
+    let value = 20 |> double |> add(2)
+    print("20 |> double |> add(2) = " + to_string(value))
+    return value
+}
