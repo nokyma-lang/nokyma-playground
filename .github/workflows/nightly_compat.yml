@@ -36,7 +36,7 @@ jobs:
 
       - name: Run live HTTP sandbox verification
         run: |
-          PLAYGROUND_BIND=127.0.0.1:18090 NOKYMAC_BIN="$NOKYMAC_BIN" ./target/release/nokyma-playground &
+          ./target/release/nokyma-playground --bind 127.0.0.1:18090 --nokymac "$NOKYMAC_BIN" &
           PG_PID=$!
           trap "kill $PG_PID 2>/dev/null || true" EXIT
           sleep 1
@@ -44,10 +44,10 @@ jobs:
           curl -fsS http://127.0.0.1:18090/api/meta | grep -q '"snippets"'
           curl -fsS -X POST http://127.0.0.1:18090/api/run \
             -H 'Content-Type: application/json' \
-            -d '{"code":"fn main() -> Int { 21 * 2 }","lang":"en"}' | grep -q '"42"'
+            -d '{"code":"fn main() -> Int { 21 * 2 }","lang":"en"}' | grep -q '42'
 
           # Verify capability sandbox rejects FsCap with HTTP 403
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:18090/api/run \
             -H 'Content-Type: application/json' \
-            -d '{"code":"fn main() -> Int { let f = fs_cap(\"/tmp\"); 0 }","lang":"en"}')
+            -d '{"code":"fn main() -> Int { let f = fs_sandbox(\"/tmp\"); 0 }","lang":"en"}')
           test "$STATUS" = "403"

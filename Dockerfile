@@ -37,3 +37,4 @@ ENV PETSHOP_UPSTREAM=http://petshop-api:8080
 
 EXPOSE 8090
 ENTRYPOINT ["/usr/local/bin/nokyma-playground"]
+CMD ["--bind", "0.0.0.0:8090", "--nokymac", "/usr/local/bin/nokymac", "--petshop", "http://petshop-api:8080"]
