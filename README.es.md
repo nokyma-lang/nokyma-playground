@@ -1,5 +1,7 @@
 <p align="right"><a href="README.md">English</a> | <strong>Español</strong></p>
 
+<p align="center"><img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="180" /></p>
+
 # Nokyma Web Playground (`nokyma-playground`)
 
 Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida en 8 idiomas para [**Nokyma (`nokyma-lang/nokyma`)**](https://github.com/nokyma-lang/nokyma).

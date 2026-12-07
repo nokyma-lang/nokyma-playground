@@ -67,6 +67,8 @@ pub fn load_static_asset(req_path: &str, web_override: Option<&Path>) -> Option<
         "application/javascript; charset=utf-8"
     } else if rel.ends_with(".json") {
         "application/json; charset=utf-8"
+    } else if rel.ends_with(".jpeg") || rel.ends_with(".jpg") {
+        "image/jpeg"
     } else {
         "text/plain; charset=utf-8"
     };
@@ -83,6 +85,7 @@ pub fn load_static_asset(req_path: &str, web_override: Option<&Path>) -> Option<
         "app.css" => Some(include_bytes!("../web/app.css")),
         "i18n.js" => Some(include_bytes!("../web/i18n.js")),
         "app.js" => Some(include_bytes!("../web/app.js")),
+        "logo.jpeg" => Some(include_bytes!("../web/logo.jpeg")),
         _ => None,
     };
     embedded.map(|b| (content_type, b.to_vec()))
