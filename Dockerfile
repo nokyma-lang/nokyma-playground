@@ -24,9 +24,10 @@ RUN apt-get update && \
       URL="https://github.com/nokyma-lang/nokyma/releases/download/${NOKYMA_VERSION}/nokymac-${NOKYMA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"; \
     fi && \
     curl -fsSL "$URL" -o /tmp/nokymac.tar.gz && \
-    tar -xzf /tmp/nokymac.tar.gz -C /usr/local/bin nokymac && \
-    chmod +x /usr/local/bin/nokymac && \
-    rm -f /tmp/nokymac.tar.gz
+    mkdir -p /tmp/nokyma-pkg && \
+    tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg && \
+    install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac && \
+    rm -rf /tmp/nokymac.tar.gz /tmp/nokyma-pkg
 
 COPY --from=builder /src/target/release/nokyma-playground /usr/local/bin/nokyma-playground
 

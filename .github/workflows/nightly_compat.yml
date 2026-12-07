@@ -21,8 +21,9 @@ jobs:
       - name: Download latest nokymac release (or build main fallback)
         run: |
           if curl -fsSL "https://github.com/nokyma-lang/nokyma/releases/latest/download/nokymac-linux-x86_64.tar.gz" -o /tmp/nokymac.tar.gz; then
-            tar -xzf /tmp/nokymac.tar.gz -C /tmp nokymac
-            chmod +x /tmp/nokymac
+            mkdir -p /tmp/nokyma-pkg
+            tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg
+            install -m 0755 /tmp/nokyma-pkg/nokymac /tmp/nokymac
             echo "NOKYMAC_BIN=/tmp/nokymac" >> "$GITHUB_ENV"
           else
             git clone --depth 1 https://github.com/nokyma-lang/nokyma.git /tmp/nokyma-core
