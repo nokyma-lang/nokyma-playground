@@ -10,24 +10,15 @@
 //! - Native ELF compilation/execution (`native`) is disabled by default unless
 //!   `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1` is explicitly set in an isolated host/container.
 
+use crate::isolation::{self, IsolationProfile};
 use crate::json::{self, Json};
 use std::fs;
-use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread;
-use std::time::{Duration, Instant};
-
-#[cfg(unix)]
-unsafe extern "C" {
-    fn setpgid(pid: i32, pgid: i32) -> i32;
-    fn kill(pid: i32, sig: i32) -> i32;
-}
+use std::time::Duration;
 
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 256 * 1024;
@@ -109,19 +100,6 @@ struct CmdResult {
     elapsed_ms: f64,
 }
 
-fn read_bounded<R: Read>(mut reader: R, limit: usize) -> Vec<u8> {
-    let mut buf = Vec::new();
-    let _ = reader.by_ref().take(limit as u64).read_to_end(&mut buf);
-    // Drain any excess bytes without storing them so the child never blocks on a full pipe
-    let mut sink = [0u8; 4096];
-    while let Ok(n) = reader.read(&mut sink) {
-        if n == 0 {
-            break;
-        }
-    }
-    buf
-}
-
 fn run_with_timeout(
     bin: &Path,
     args: &[&str],
@@ -129,114 +107,32 @@ fn run_with_timeout(
     lang: &str,
     timeout: Duration,
 ) -> Result<CmdResult, String> {
-    run_with_timeout_isolated(bin, args, workdir, lang, timeout, false)
+    run_with_timeout_profile(bin, args, workdir, lang, timeout, IsolationProfile::CompilerTool)
 }
 
-fn run_with_timeout_isolated(
+fn run_with_timeout_profile(
     bin: &Path,
     args: &[&str],
     workdir: &Path,
     lang: &str,
     timeout: Duration,
-    strict_native: bool,
+    profile: IsolationProfile,
 ) -> Result<CmdResult, String> {
-    let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-    let started = Instant::now();
-    let use_nsjail = strict_native && crate::isolation::nsjail_available();
-    let use_seccomp = strict_native && !use_nsjail;
-    let mut cmd = if use_nsjail {
-        if let Some(cfg) = crate::isolation::nsjail_config_path() {
-            let mut c = Command::new("nsjail");
-            c.arg("--config")
-                .arg(cfg)
-                .arg("--")
-                .arg(bin)
-                .args(args);
-            c
-        } else {
-            let mut c = Command::new(bin);
-            c.args(args);
-            c
-        }
-    } else {
-        let mut c = Command::new(bin);
-        c.args(args);
-        c
-    };
-    cmd.current_dir(workdir)
-        .env_clear()
-        .env("PATH", path_env)
-        .env("NOKYMA_LANG", lang)
-        .env("HOME", workdir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    #[cfg(unix)]
-    unsafe {
-        cmd.pre_exec(move || {
-            setpgid(0, 0);
-            crate::isolation::apply_kernel_rlimits(strict_native)?;
-            if use_seccomp {
-                crate::isolation::apply_seccomp_native_filter()?;
-            }
-            Ok(())
-        });
-    }
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn '{}': {}", bin.display(), e))?;
-
-    let child_pid = child.id();
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-
-    let t_out = thread::spawn(move || {
-        stdout_pipe
-            .map(|p| read_bounded(p, MAX_OUTPUT_BYTES))
-            .unwrap_or_default()
-    });
-    let t_err = thread::spawn(move || {
-        stderr_pipe
-            .map(|p| read_bounded(p, MAX_OUTPUT_BYTES))
-            .unwrap_or_default()
-    });
-
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {
-                if started.elapsed() >= timeout {
-                    #[cfg(unix)]
-                    unsafe {
-                        kill(-(child_pid as i32), 9);
-                    }
-                    let _ = child.kill();
-                    timed_out = true;
-                    break child
-                        .wait()
-                        .map_err(|e| format!("wait after kill error: {}", e))?;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => return Err(format!("wait error: {}", e)),
-        }
-    };
-
-    let out_bytes = t_out.join().unwrap_or_default();
-    let err_bytes = t_err.join().unwrap_or_default();
-    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
-    let stderr = String::from_utf8_lossy(&err_bytes).into_owned();
-
+    let out = isolation::run_isolated_command(
+        bin,
+        args,
+        workdir,
+        lang,
+        timeout,
+        profile,
+        MAX_OUTPUT_BYTES,
+    )?;
     Ok(CmdResult {
-        success: !timed_out && status.success(),
-        timed_out,
-        stdout,
-        stderr,
-        elapsed_ms,
+        success: out.success,
+        timed_out: out.timed_out,
+        stdout: out.stdout,
+        stderr: out.stderr,
+        elapsed_ms: out.elapsed_ms,
     })
 }
 
@@ -420,34 +316,55 @@ pub fn handle_lang_action(
             lang,
             timeout,
         ),
-        "run" => match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
-            Err(denied) => denied,
-            Ok(()) => {
-                let steps_s = max_steps.to_string();
-                run_simple_json(
-                    nokymac,
-                    &[
-                        "--lang",
-                        lang,
-                        "run",
-                        "--json",
-                        "--max-steps",
-                        &steps_s,
-                        "--max-alloc",
-                        "2000000",
-                        src_file.to_str().unwrap(),
-                    ],
-                    &workdir,
-                    lang,
-                    timeout,
-                )
+        "run" => {
+            if let Err(e) = isolation::ensure_os_isolation_supported() {
+                SandboxOutput {
+                    status: 503,
+                    body_json: format!(
+                        "{{\"ok\":false,\"error\":\"os_isolation_unavailable\",\"detail\":{}}}",
+                        json::escape_str(&e.to_string())
+                    ),
+                }
+            } else {
+                match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
+                    Err(denied) => denied,
+                    Ok(()) => {
+                        let steps_s = max_steps.to_string();
+                        run_simple_json_with_profile(
+                            nokymac,
+                            &[
+                                "--lang",
+                                lang,
+                                "run",
+                                "--json",
+                                "--max-steps",
+                                &steps_s,
+                                "--max-alloc",
+                                "2000000",
+                                src_file.to_str().unwrap(),
+                            ],
+                            &workdir,
+                            lang,
+                            timeout,
+                            IsolationProfile::UntrustedJob,
+                        )
+                    }
+                }
             }
-        },
+        }
         "native" => {
             if !native_execution_enabled() {
                 SandboxOutput {
                     status: 403,
                     body_json: "{\"ok\":false,\"error\":\"native_disabled_in_public_sandbox\",\"hint\":\"Set NOKYMA_PLAYGROUND_ALLOW_NATIVE=1 only inside an isolated container/VM\"}".into(),
+                }
+            } else if let Err(e) = isolation::ensure_os_isolation_supported() {
+                SandboxOutput {
+                    status: 503,
+                    body_json: format!(
+                        "{{\"ok\":false,\"error\":\"os_isolation_unavailable\",\"detail\":{}}}",
+                        json::escape_str(&e.to_string())
+                    ),
                 }
             } else {
                 match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
@@ -475,7 +392,25 @@ fn run_simple_json(
     lang: &str,
     timeout: Duration,
 ) -> SandboxOutput {
-    match run_with_timeout(nokymac, args, workdir, lang, timeout) {
+    run_simple_json_with_profile(
+        nokymac,
+        args,
+        workdir,
+        lang,
+        timeout,
+        IsolationProfile::CompilerTool,
+    )
+}
+
+fn run_simple_json_with_profile(
+    nokymac: &Path,
+    args: &[&str],
+    workdir: &Path,
+    lang: &str,
+    timeout: Duration,
+    profile: IsolationProfile,
+) -> SandboxOutput {
+    match run_with_timeout_profile(nokymac, args, workdir, lang, timeout, profile) {
         Ok(r) if r.timed_out => SandboxOutput {
             status: 200,
             body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
@@ -584,7 +519,14 @@ fn run_native_vs_vm(
         };
     }
 
-    let native_run = match run_with_timeout_isolated(&bin_path, &[], workdir, lang, timeout, true) {
+    let native_run = match run_with_timeout_profile(
+        &bin_path,
+        &[],
+        workdir,
+        lang,
+        timeout,
+        IsolationProfile::UntrustedJob,
+    ) {
         Ok(r) => r,
         Err(e) => {
             return SandboxOutput {
@@ -601,7 +543,7 @@ fn run_native_vs_vm(
     }
 
     let steps_s = max_steps.to_string();
-    let vm_run = run_with_timeout(
+    let vm_run = run_with_timeout_profile(
         nokymac,
         &[
             "--lang",
@@ -617,6 +559,7 @@ fn run_native_vs_vm(
         workdir,
         lang,
         timeout,
+        IsolationProfile::UntrustedJob,
     );
 
     let (vm_ms, vm_json) = match vm_run {
@@ -654,6 +597,7 @@ fn run_native_vs_vm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn test_run_with_timeout_streams_large_output_without_deadlock() {
