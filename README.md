@@ -29,7 +29,7 @@ Standalone HTTP/1.1 server and embedded 8-language interactive web UI for [**Nok
 # Run locally (requires `nokymac` on PATH or NOKYMAC_BIN)
 NOKYMAC_BIN=/path/to/nokymac PLAYGROUND_BIND=127.0.0.1:8090 PETSHOP_URL=http://127.0.0.1:8080 cargo run --release
 
-# Or build standalone non-root Docker image (fetches pinned nokymac v1.0.1 with SHA-256 verification)
+# Or build standalone non-root Docker image (fetches pinned nokymac v1.1.0 with SHA-256 verification)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```
