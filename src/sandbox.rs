@@ -142,7 +142,9 @@ fn run_with_timeout_isolated(
 ) -> Result<CmdResult, String> {
     let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
     let started = Instant::now();
-    let mut cmd = if strict_native && crate::isolation::nsjail_available() {
+    let use_nsjail = strict_native && crate::isolation::nsjail_available();
+    let use_seccomp = strict_native && !use_nsjail;
+    let mut cmd = if use_nsjail {
         if let Some(cfg) = crate::isolation::nsjail_config_path() {
             let mut c = Command::new("nsjail");
             c.arg("--config")
@@ -175,7 +177,7 @@ fn run_with_timeout_isolated(
         cmd.pre_exec(move || {
             setpgid(0, 0);
             crate::isolation::apply_kernel_rlimits(strict_native)?;
-            if strict_native && !crate::isolation::nsjail_available() {
+            if use_seccomp {
                 crate::isolation::apply_seccomp_native_filter()?;
             }
             Ok(())
@@ -666,8 +668,67 @@ mod tests {
         )
         .unwrap();
         let _ = fs::remove_dir_all(&dir);
-        assert!(res.success, "expected large stdout stream to finish cleanly");
+        assert!(
+            res.success,
+            "expected large stdout stream to finish cleanly; stderr={:?}",
+            res.stderr
+        );
         assert!(!res.timed_out);
         assert_eq!(res.stdout.len(), MAX_OUTPUT_BYTES);
+    }
+
+    #[test]
+    fn test_run_with_timeout_streams_simultaneous_stdout_and_stderr_without_deadlock() {
+        let dir = fresh_temp_dir("pipe_both").unwrap();
+        // Emit > 256 KiB to BOTH stdout and stderr concurrently so either pipe would deadlock
+        // if reader threads were not draining both streams simultaneously.
+        let res = run_with_timeout(
+            Path::new("sh"),
+            &[
+                "-c",
+                "(head -c 307200 /dev/zero | tr '\\0' 'O') & (head -c 307200 /dev/zero | tr '\\0' 'E' >&2) & wait",
+            ],
+            &dir,
+            "en",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            res.success,
+            "expected simultaneous stdout+stderr streaming to succeed; stderr_len={}",
+            res.stderr.len()
+        );
+        assert!(!res.timed_out);
+        assert_eq!(res.stdout.len(), MAX_OUTPUT_BYTES);
+        assert_eq!(res.stderr.len(), MAX_OUTPUT_BYTES);
+        assert!(res.stdout.bytes().all(|b| b == b'O'));
+        assert!(res.stderr.bytes().all(|b| b == b'E'));
+    }
+
+    #[test]
+    fn test_run_with_timeout_kills_process_group_on_timeout() {
+        let dir = fresh_temp_dir("pgid_kill").unwrap();
+        let started = Instant::now();
+        // Spawn a background grandchild holding stdout/stderr open for 30s.
+        // If only the immediate child were killed (without -pgid SIGKILL), joining the
+        // stdout/stderr reader threads would hang for 30s until the grandchild exited.
+        let res = run_with_timeout(
+            Path::new("sh"),
+            &["-c", "sleep 30 & wait"],
+            &dir,
+            "en",
+            Duration::from_millis(200),
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(res.timed_out, "expected command to time out");
+        assert!(!res.success, "timed-out command must not report success");
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "process-group kill should reap grandchild promptly, took {:?}",
+            elapsed
+        );
     }
 }

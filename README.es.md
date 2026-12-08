@@ -22,14 +22,14 @@ Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida 
 # Ejecutar en local (requiere `nokymac` en PATH o NOKYMAC_BIN)
 NOKYMAC_BIN=/ruta/a/nokymac PLAYGROUND_BIND=127.0.0.1:8090 cargo run --release
 
-# O construir la imagen Docker independiente (descarga nokymac automáticamente desde GitHub Releases)
+# O construir la imagen Docker independiente (descarga nokymac v1.1.0 con verificación SHA-256)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```
 
 ## Repositorios Relacionados
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador core (`nokymac`), 11 crates stdlib, servidor MCP y GitHub Releases.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador core (`nokymac`), 12 crates en el workspace, servidor MCP y GitHub Releases.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — Aplicaciones escaparate completas (PetShop CQRS + PostgreSQL + MongoDB + Playground).
 
 ## Licencia
