@@ -1225,6 +1225,64 @@ impl PivotRootPlan {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn userns_pivot_root_supported() -> bool {
+    use std::sync::OnceLock;
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        const CLONE_NEWNS: i32 = 0x0002_0000;
+        const CLONE_NEWUSER: i32 = 0x1000_0000;
+        const CLONE_NEWPID: i32 = 0x2000_0000;
+        const CLONE_NEWNET: i32 = 0x4000_0000;
+        const MS_REC: u64 = 16384;
+        const MS_PRIVATE: u64 = 1 << 18;
+
+        let uid = unsafe { getuid() };
+        let gid = unsafe { getgid() };
+        let uid_map = format!("0 {} 1\n", uid);
+        let gid_map = format!("0 {} 1\n", gid);
+
+        let pid = unsafe { fork() };
+        if pid < 0 {
+            return false;
+        }
+        if pid == 0 {
+            unsafe {
+                if unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0 {
+                    _exit(1);
+                }
+                let _ = write_proc_file(b"/proc/self/setgroups\0".as_ptr() as *const i8, b"deny");
+                if write_proc_file(b"/proc/self/uid_map\0".as_ptr() as *const i8, uid_map.as_bytes())
+                    .is_err()
+                {
+                    _exit(2);
+                }
+                if write_proc_file(b"/proc/self/gid_map\0".as_ptr() as *const i8, gid_map.as_bytes())
+                    .is_err()
+                {
+                    _exit(3);
+                }
+                if mount(
+                    std::ptr::null(),
+                    b"/\0".as_ptr() as *const i8,
+                    std::ptr::null(),
+                    MS_REC | MS_PRIVATE,
+                    std::ptr::null(),
+                ) != 0
+                {
+                    _exit(4);
+                }
+                _exit(0);
+            }
+        }
+        let mut status: i32 = 0;
+        unsafe {
+            waitpid(pid, &mut status, 0);
+        }
+        (status & 0x7f) == 0 && ((status >> 8) & 0xff) == 0
+    })
+}
+
 /// Runs a command under the specified [`IsolationProfile`] with bounded streaming pipes,
 /// wall-clock timeout (`-pgid` `SIGKILL`), and fail-closed OS isolation.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1275,11 +1333,14 @@ pub fn run_isolated_command(
     let mut argv_ptrs: Vec<*const i8> = argv_c.iter().map(|s| s.as_ptr()).collect();
     argv_ptrs.push(std::ptr::null());
 
+    let use_userns = profile == IsolationProfile::UntrustedJob && userns_pivot_root_supported();
+
     // Minimal clean environment
     let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-    let home_val = match profile {
-        IsolationProfile::UntrustedJob => "/work".to_string(),
-        IsolationProfile::CompilerTool => canonical_workdir.to_string_lossy().into_owned(),
+    let home_val = if use_userns {
+        "/work".to_string()
+    } else {
+        canonical_workdir.to_string_lossy().into_owned()
     };
     let env_c: Vec<CString> = vec![
         CString::new(format!("PATH={}", path_env)).map_err(|_| "NUL in PATH".to_string())?,
@@ -1306,8 +1367,8 @@ pub fn run_isolated_command(
     }
     let work_pivoted_c = CString::new("/work").unwrap();
 
-    // Prepare temporary mountpoint for pivot_root (only for UntrustedJob)
-    let root_stage_dir = if profile == IsolationProfile::UntrustedJob {
+    // Prepare temporary mountpoint for pivot_root (only when userns+mount is supported)
+    let root_stage_dir = if use_userns {
         let seq = JOB_SEQ.fetch_add(1, Ordering::Relaxed);
         let d = std::env::temp_dir().join(format!("nokyma_rootfs_{}_{}", std::process::id(), seq));
         fs::create_dir(&d)
@@ -1434,10 +1495,12 @@ pub fn run_isolated_command(
                         report_child_err_and_exit(st_fd, 1, e);
                     }
 
-                    // 2. Attempt full unprivileged namespace + minimal read-only pivot_root.
+                    // 2. Enter unprivileged namespace + minimal read-only pivot_root when supported.
                     let mut pivoted = false;
                     let mut in_pid_ns = false;
-                    if unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) == 0 {
+                    if use_userns
+                        && unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) == 0
+                    {
                         let _ = write_proc_file(
                             b"/proc/self/setgroups\0".as_ptr() as *const i8,
                             b"deny",
