@@ -666,7 +666,7 @@ pub unsafe fn apply_seccomp_native_filter() -> io::Result<()> {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 unsafe fn apply_landlock_confinement(
     workdir_c: &CString,
-    bin_c: Option<&CString>,
+    exec_fd: i32,
     ro_lib_dirs: &[CString],
 ) -> Result<(), i32> {
     const SYS_LANDLOCK_CREATE_RULESET: i64 = 444;
@@ -741,11 +741,7 @@ unsafe fn apply_landlock_confinement(
         return Err(io::Error::last_os_error().raw_os_error().unwrap_or(1));
     }
 
-    let add_path_rule = |path_ptr: *const i8, allowed: u64| -> Result<(), i32> {
-        let fd = unsafe { open(path_ptr, O_PATH | O_CLOEXEC, 0) };
-        if fd < 0 {
-            return Ok(()); // optional path not present
-        }
+    let add_fd_rule = |fd: i32, allowed: u64| -> Result<(), i32> {
         let rule = LandlockPathBeneathAttr {
             allowed_access: allowed & handled,
             parent_fd: fd,
@@ -759,13 +755,22 @@ unsafe fn apply_landlock_confinement(
                 0usize,
             )
         };
-        unsafe {
-            close(fd);
-        }
         if rc != 0 {
             return Err(io::Error::last_os_error().raw_os_error().unwrap_or(1));
         }
         Ok(())
+    };
+
+    let add_path_rule = |path_ptr: *const i8, allowed: u64| -> Result<(), i32> {
+        let fd = unsafe { open(path_ptr, O_PATH | O_CLOEXEC, 0) };
+        if fd < 0 {
+            return Ok(()); // optional path not present
+        }
+        let res = add_fd_rule(fd, allowed);
+        unsafe {
+            close(fd);
+        }
+        res
     };
 
     // 1. Job scratch directory: read/write regular files ONLY — NO EXECUTE, NO SOCK/FIFO/SYM.
@@ -792,14 +797,12 @@ unsafe fn apply_landlock_confinement(
         }
     }
 
-    // 3. Target binary (when running without pivot_root)
-    if let Some(bin) = bin_c {
-        if let Err(e) = add_path_rule(bin.as_ptr(), FS_READ_FILE | FS_EXECUTE) {
-            unsafe {
-                close(ruleset_fd);
-            }
-            return Err(e);
+    // 3. Target binary launch FD (works both with and without pivot_root)
+    if let Err(e) = add_fd_rule(exec_fd, FS_READ_FILE | FS_EXECUTE) {
+        unsafe {
+            close(ruleset_fd);
         }
+        return Err(e);
     }
 
     // 4. Minimal pseudo-devices
@@ -808,7 +811,7 @@ unsafe fn apply_landlock_confinement(
         b"/dev/zero\0".as_ptr() as *const i8,
         b"/dev/urandom\0".as_ptr() as *const i8,
     ] {
-        let _ = add_path_rule(dev, FS_READ_FILE | FS_WRITE_FILE);
+        let _ = add_path_rule(dev, FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE);
     }
 
     if unsafe { prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
@@ -1495,9 +1498,9 @@ pub fn run_isolated_command(
                     // 4. Apply Landlock LSM confinement (defense-in-depth when pivoted;
                     //    REQUIRED fail-closed fallback when userns/pivot_root is unavailable).
                     let ll_res = if pivoted {
-                        apply_landlock_confinement(&work_pivoted_c, None, &ro_lib_dirs)
+                        apply_landlock_confinement(&work_pivoted_c, exec_fd, &ro_lib_dirs)
                     } else {
-                        apply_landlock_confinement(&workdir_c, Some(&bin_c), &ro_lib_dirs)
+                        apply_landlock_confinement(&workdir_c, exec_fd, &ro_lib_dirs)
                     };
                     if !pivoted && ll_res.is_err() {
                         report_child_err_and_exit(st_fd, 5, ll_res.unwrap_err());
