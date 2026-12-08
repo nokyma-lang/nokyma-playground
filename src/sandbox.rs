@@ -129,11 +129,39 @@ fn run_with_timeout(
     lang: &str,
     timeout: Duration,
 ) -> Result<CmdResult, String> {
+    run_with_timeout_isolated(bin, args, workdir, lang, timeout, false)
+}
+
+fn run_with_timeout_isolated(
+    bin: &Path,
+    args: &[&str],
+    workdir: &Path,
+    lang: &str,
+    timeout: Duration,
+    strict_native: bool,
+) -> Result<CmdResult, String> {
     let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
     let started = Instant::now();
-    let mut cmd = Command::new(bin);
-    cmd.args(args)
-        .current_dir(workdir)
+    let mut cmd = if strict_native && crate::isolation::nsjail_available() {
+        if let Some(cfg) = crate::isolation::nsjail_config_path() {
+            let mut c = Command::new("nsjail");
+            c.arg("--config")
+                .arg(cfg)
+                .arg("--")
+                .arg(bin)
+                .args(args);
+            c
+        } else {
+            let mut c = Command::new(bin);
+            c.args(args);
+            c
+        }
+    } else {
+        let mut c = Command::new(bin);
+        c.args(args);
+        c
+    };
+    cmd.current_dir(workdir)
         .env_clear()
         .env("PATH", path_env)
         .env("NOKYMA_LANG", lang)
@@ -144,8 +172,12 @@ fn run_with_timeout(
 
     #[cfg(unix)]
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             setpgid(0, 0);
+            crate::isolation::apply_kernel_rlimits(strict_native)?;
+            if strict_native && !crate::isolation::nsjail_available() {
+                crate::isolation::apply_seccomp_native_filter()?;
+            }
             Ok(())
         });
     }
@@ -550,7 +582,7 @@ fn run_native_vs_vm(
         };
     }
 
-    let native_run = match run_with_timeout(&bin_path, &[], workdir, lang, timeout) {
+    let native_run = match run_with_timeout_isolated(&bin_path, &[], workdir, lang, timeout, true) {
         Ok(r) => r,
         Err(e) => {
             return SandboxOutput {

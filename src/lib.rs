@@ -9,6 +9,7 @@
 
 pub mod assets;
 pub mod http;
+pub mod isolation;
 pub mod json;
 pub mod sandbox;
 

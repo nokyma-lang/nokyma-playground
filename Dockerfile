@@ -14,8 +14,8 @@ RUN cargo build --release
 
 FROM debian:bookworm-slim AS runtime
 
-ARG NOKYMA_VERSION=v1.0.1
-ARG NOKYMA_SHA256=f8d48719cfe83bad110ad4c472c35628461643aba83aa7c9a96897e3d2cc1ded
+ARG NOKYMA_VERSION=v1.0.3
+ARG NOKYMA_SHA256=060bfc114e15b2cb6d8eb5f6983b1c6904e6d2ad2940dfb59a30f00c443651c6
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev && \
@@ -27,10 +27,12 @@ RUN apt-get update && \
     tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg && \
     install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac && \
     rm -rf /tmp/nokymac.tar.gz /tmp/nokyma-pkg && \
+    mkdir -p /etc/nokyma && \
     groupadd --system nokyma && \
     useradd --system --gid nokyma --create-home --home-dir /home/nokyma nokyma
 
 COPY --from=builder /src/target/release/nokyma-playground /usr/local/bin/nokyma-playground
+COPY sandbox/nsjail.cfg /etc/nokyma/nsjail.cfg
 
 ENV PLAYGROUND_BIND=0.0.0.0:8090
 ENV NOKYMAC_BIN=/usr/local/bin/nokymac
