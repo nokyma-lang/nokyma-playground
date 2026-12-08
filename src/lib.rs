@@ -111,6 +111,7 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
     let addr = listener.local_addr()?;
     let stop = Arc::new(AtomicBool::new(false));
     let active = Arc::new(AtomicUsize::new(0));
+    let limiter = Arc::new(http::IpRateLimiter::new(60.0, 2.0));
     let cfg = Arc::new(config);
 
     let stop_bg = Arc::clone(&stop);
@@ -122,6 +123,18 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
             let Ok(mut stream) = incoming else {
                 continue;
             };
+            if let Ok(peer) = stream.peer_addr() {
+                if !limiter.allow(peer.ip()) {
+                    let _ = http::write_response(
+                        &mut stream,
+                        429,
+                        "application/json",
+                        &[],
+                        b"{\"ok\":false,\"error\":\"rate_limit_exceeded\"}",
+                    );
+                    continue;
+                }
+            }
             if active.load(Ordering::Relaxed) >= cfg.max_concurrency {
                 let _ = http::write_response(
                     &mut stream,
@@ -407,11 +420,11 @@ mod tests {
             assert!(resp.contains("route_not_allowed_in_playground"), "got: {}", resp);
         }
 
-        // 4. Chunked transfer-encoding rejected with 501
-        let out_chunked = send_raw(
-            b"POST /api/lang/check HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n",
+        // 4. RFC 9112 chunked transfer-encoding supported, while TE+CL smuggling is rejected with 400
+        let out_smuggle = send_raw(
+            b"POST /api/lang/check HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\nConnection: close\r\n\r\n0\r\n\r\n",
         );
-        assert!(out_chunked.contains("501 Not Implemented"), "got: {}", out_chunked);
+        assert!(out_smuggle.contains("400 Bad Request"), "got: {}", out_smuggle);
 
         // 5. Allowed read-only route (GET /api/petshop/pets) proxies cleanly without token injection
         let out_ok = send_raw(
