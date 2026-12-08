@@ -27,12 +27,10 @@ RUN apt-get update && \
     tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg && \
     install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac && \
     rm -rf /tmp/nokymac.tar.gz /tmp/nokyma-pkg && \
-    mkdir -p /etc/nokyma && \
     groupadd --system nokyma && \
     useradd --system --gid nokyma --create-home --home-dir /home/nokyma nokyma
 
 COPY --from=builder /src/target/release/nokyma-playground /usr/local/bin/nokyma-playground
-COPY sandbox/nsjail.cfg /etc/nokyma/nsjail.cfg
 
 ENV PLAYGROUND_BIND=0.0.0.0:8090
 ENV NOKYMAC_BIN=/usr/local/bin/nokymac

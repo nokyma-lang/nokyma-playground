@@ -70,6 +70,7 @@ pub unsafe fn apply_kernel_rlimits(strict_native: bool) -> std::io::Result<()> {
     // Linux x86_64 RLIMIT_* constants
     const RLIMIT_CPU: i32 = 0;
     const RLIMIT_FSIZE: i32 = 1;
+    const RLIMIT_NPROC: i32 = 6;
     const RLIMIT_NOFILE: i32 = 7;
     const RLIMIT_AS: i32 = 9;
 
@@ -80,6 +81,10 @@ pub unsafe fn apply_kernel_rlimits(strict_native: bool) -> std::io::Result<()> {
     let fsize = RLimit {
         rlim_cur: 4 * 1024 * 1024, // 4 MiB max file write
         rlim_max: 4 * 1024 * 1024,
+    };
+    let nproc = RLimit {
+        rlim_cur: if strict_native { 1 } else { 32 },
+        rlim_max: if strict_native { 1 } else { 32 },
     };
     let nofile = RLimit {
         rlim_cur: if strict_native { 32 } else { 128 },
@@ -98,6 +103,7 @@ pub unsafe fn apply_kernel_rlimits(strict_native: bool) -> std::io::Result<()> {
     unsafe {
         let _ = setrlimit(RLIMIT_CPU, &cpu);
         let _ = setrlimit(RLIMIT_FSIZE, &fsize);
+        let _ = setrlimit(RLIMIT_NPROC, &nproc);
         let _ = setrlimit(RLIMIT_NOFILE, &nofile);
         let _ = setrlimit(RLIMIT_AS, &mem);
     }
@@ -138,17 +144,48 @@ pub unsafe fn apply_seccomp_native_filter() -> std::io::Result<()> {
     const EPERM: u32 = 1;
     const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
 
-    // Blocked x86_64 syscall numbers:
-    // Network: socket(41), connect(42), accept(43), sendto(44), sendmsg(46), bind(49), listen(50), socketpair(53), accept4(288)
-    // Fork/Spawn: clone(56), fork(57), vfork(58), execveat(322), clone3(435)
-    // Privilege/Signal/Mount: kill(62), ptrace(101), setuid(105), setgid(106), chroot(161), mount(165), umount2(166), tkill(200), tgkill(234)
-    const BLOCKED: &[u32] = &[
-        41, 42, 43, 44, 46, 49, 50, 53, 288,
-        56, 57, 58, 322, 435,
-        62, 101, 105, 106, 161, 165, 166, 200, 234,
+    // Strict x86_64 allowlist (default-deny EPERM) for untrusted compute binaries:
+    // Only minimal glibc startup, stdio, memory allocation, signals, and clean exit syscalls.
+    // Network (socket/connect/bind/listen), process spawning (fork/vfork/clone/clone3/execveat),
+    // and privileged syscalls (ptrace/mount/setuid/chroot) are denied by default.
+    const ALLOWED: &[u32] = &[
+        0,   // read
+        1,   // write
+        3,   // close
+        5,   // fstat
+        8,   // lseek
+        9,   // mmap
+        10,  // mprotect
+        11,  // munmap
+        12,  // brk
+        13,  // rt_sigaction
+        14,  // rt_sigprocmask
+        15,  // rt_sigreturn
+        17,  // pread64
+        20,  // writev
+        21,  // access
+        39,  // getpid
+        59,  // execve (for initial binary exec)
+        60,  // exit
+        102, // getuid
+        104, // getgid
+        107, // geteuid
+        108, // getegid
+        158, // arch_prctl
+        202, // futex
+        218, // set_tid_address
+        228, // clock_gettime
+        231, // exit_group
+        257, // openat (glibc loader)
+        262, // newfstatat
+        273, // set_robust_list
+        302, // prlimit64
+        318, // getrandom
+        332, // statx
+        334, // rseq
     ];
 
-    let mut filter: Vec<SockFilter> = Vec::with_capacity(BLOCKED.len() + 6);
+    let mut filter: Vec<SockFilter> = Vec::with_capacity(ALLOWED.len() + 6);
     // Load seccomp_data.arch (offset 4)
     filter.push(SockFilter {
         code: BPF_LD | BPF_W | BPF_ABS,
@@ -176,30 +213,30 @@ pub unsafe fn apply_seccomp_native_filter() -> std::io::Result<()> {
         jf: 0,
         k: 0,
     });
-    // For each blocked syscall: jump to EPERM return at end
-    let total_blocked = BLOCKED.len();
-    for (idx, &nr) in BLOCKED.iter().enumerate() {
-        let remaining = (total_blocked - idx) as u8;
+    // For each allowed syscall: jump to ALLOW return at end
+    let total_allowed = ALLOWED.len();
+    for (idx, &nr) in ALLOWED.iter().enumerate() {
+        let remaining = (total_allowed - idx) as u8;
         filter.push(SockFilter {
             code: BPF_JMP | BPF_JEQ | BPF_K,
-            jt: remaining, // jump past remaining checks + ALLOW to EPERM
+            jt: remaining, // jump past remaining checks + EPERM to ALLOW
             jf: 0,
             k: nr,
         });
     }
-    // Default ALLOW (needed for glibc startup, read/write/brk/mmap/exit_group)
-    filter.push(SockFilter {
-        code: BPF_RET | BPF_K,
-        jt: 0,
-        jf: 0,
-        k: SECCOMP_RET_ALLOW,
-    });
-    // Blocked syscalls land here -> return EPERM
+    // Default DENY -> return EPERM
     filter.push(SockFilter {
         code: BPF_RET | BPF_K,
         jt: 0,
         jf: 0,
         k: SECCOMP_RET_ERRNO | EPERM,
+    });
+    // Allowed syscalls land here -> ALLOW
+    filter.push(SockFilter {
+        code: BPF_RET | BPF_K,
+        jt: 0,
+        jf: 0,
+        k: SECCOMP_RET_ALLOW,
     });
 
     let prog = SockFprog {
