@@ -17,6 +17,7 @@ struct RLimit {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct SockFilter {
     code: u16,
@@ -82,10 +83,6 @@ pub unsafe fn apply_kernel_rlimits(strict_native: bool) -> std::io::Result<()> {
         rlim_cur: 4 * 1024 * 1024, // 4 MiB max file write
         rlim_max: 4 * 1024 * 1024,
     };
-    let nproc = RLimit {
-        rlim_cur: if strict_native { 1 } else { 32 },
-        rlim_max: if strict_native { 1 } else { 32 },
-    };
     let nofile = RLimit {
         rlim_cur: if strict_native { 32 } else { 128 },
         rlim_max: if strict_native { 32 } else { 128 },
@@ -103,7 +100,18 @@ pub unsafe fn apply_kernel_rlimits(strict_native: bool) -> std::io::Result<()> {
     unsafe {
         let _ = setrlimit(RLIMIT_CPU, &cpu);
         let _ = setrlimit(RLIMIT_FSIZE, &fsize);
-        let _ = setrlimit(RLIMIT_NPROC, &nproc);
+        // Linux RLIMIT_NPROC is accounted per real UID across the entire host/container,
+        // NOT per process group. Applying a low ceiling (e.g. 32) in non-strict mode
+        // causes EAGAIN on fork/clone whenever the UID already runs parallel threads
+        // (CI runners, concurrent requests, gcc/ld pipelines). Enforce RLIMIT_NPROC=1
+        // only for strict_native single-process compute binaries (paired with seccomp-bpf).
+        if strict_native {
+            let nproc = RLimit {
+                rlim_cur: 1,
+                rlim_max: 1,
+            };
+            let _ = setrlimit(RLIMIT_NPROC, &nproc);
+        }
         let _ = setrlimit(RLIMIT_NOFILE, &nofile);
         let _ = setrlimit(RLIMIT_AS, &mem);
     }
@@ -185,62 +193,76 @@ pub unsafe fn apply_seccomp_native_filter() -> std::io::Result<()> {
         334, // rseq
     ];
 
-    let mut filter: Vec<SockFilter> = Vec::with_capacity(ALLOWED.len() + 6);
+    const FILTER_LEN: usize = ALLOWED.len() + 6;
+    let mut filter = [SockFilter {
+        code: 0,
+        jt: 0,
+        jf: 0,
+        k: 0,
+    }; FILTER_LEN];
+    let mut pos = 0usize;
     // Load seccomp_data.arch (offset 4)
-    filter.push(SockFilter {
+    filter[pos] = SockFilter {
         code: BPF_LD | BPF_W | BPF_ABS,
         jt: 0,
         jf: 0,
         k: 4,
-    });
+    };
+    pos += 1;
     // If arch == AUDIT_ARCH_X86_64 jump over KILL
-    filter.push(SockFilter {
+    filter[pos] = SockFilter {
         code: BPF_JMP | BPF_JEQ | BPF_K,
         jt: 1,
         jf: 0,
         k: AUDIT_ARCH_X86_64,
-    });
-    filter.push(SockFilter {
+    };
+    pos += 1;
+    filter[pos] = SockFilter {
         code: BPF_RET | BPF_K,
         jt: 0,
         jf: 0,
         k: SECCOMP_RET_KILL_PROCESS,
-    });
+    };
+    pos += 1;
     // Load seccomp_data.nr (offset 0)
-    filter.push(SockFilter {
+    filter[pos] = SockFilter {
         code: BPF_LD | BPF_W | BPF_ABS,
         jt: 0,
         jf: 0,
         k: 0,
-    });
+    };
+    pos += 1;
     // For each allowed syscall: jump to ALLOW return at end
     let total_allowed = ALLOWED.len();
     for (idx, &nr) in ALLOWED.iter().enumerate() {
         let remaining = (total_allowed - idx) as u8;
-        filter.push(SockFilter {
+        filter[pos] = SockFilter {
             code: BPF_JMP | BPF_JEQ | BPF_K,
             jt: remaining, // jump past remaining checks + EPERM to ALLOW
             jf: 0,
             k: nr,
-        });
+        };
+        pos += 1;
     }
     // Default DENY -> return EPERM
-    filter.push(SockFilter {
+    filter[pos] = SockFilter {
         code: BPF_RET | BPF_K,
         jt: 0,
         jf: 0,
         k: SECCOMP_RET_ERRNO | EPERM,
-    });
+    };
+    pos += 1;
     // Allowed syscalls land here -> ALLOW
-    filter.push(SockFilter {
+    filter[pos] = SockFilter {
         code: BPF_RET | BPF_K,
         jt: 0,
         jf: 0,
         k: SECCOMP_RET_ALLOW,
-    });
+    };
+    pos += 1;
 
     let prog = SockFprog {
-        len: filter.len() as u16,
+        len: pos as u16,
         filter: filter.as_ptr(),
     };
 
