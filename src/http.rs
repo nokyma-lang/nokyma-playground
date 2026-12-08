@@ -7,6 +7,12 @@ use std::time::{Duration, Instant};
 
 /// Maximum accepted HTTP request body size (128 KiB).
 pub const MAX_BODY_BYTES: usize = 128 * 1024;
+/// Maximum accepted length of a single HTTP request/header line (8 KiB).
+pub const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
+/// Maximum number of HTTP headers per request.
+pub const MAX_HEADERS: usize = 64;
+/// Total wall-clock deadline to receive an entire HTTP request (defeats slowloris).
+pub const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Parsed incoming HTTP/1.1 request.
 #[derive(Debug, Clone)]
@@ -24,15 +30,28 @@ impl HttpRequest {
     }
 }
 
-/// Reads one HTTP/1.1 request from `stream`.
+fn read_bounded_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<String> {
+    let mut buf = Vec::new();
+    let mut limited = reader.take((limit + 1) as u64);
+    let n = limited.read_until(b'\n', &mut buf)?;
+    if n > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "HTTP header line exceeds 8 KiB limit",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Reads one HTTP/1.1 request from `stream` with bounded lines, headers, body, and total deadline.
 pub fn read_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let deadline = Instant::now() + REQUEST_DEADLINE;
+    let _ = stream.set_read_timeout(Some(REQUEST_DEADLINE));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let mut reader = BufReader::new(stream.try_clone()?);
-    let mut req_line = String::new();
-    let n = reader.read_line(&mut req_line)?;
-    if n == 0 {
+    let req_line = read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES)?;
+    if req_line.is_empty() {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "empty request"));
     }
     let mut parts = req_line.split_whitespace();
@@ -45,16 +64,37 @@ pub fn read_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
 
     let mut headers = BTreeMap::new();
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "request header deadline exceeded",
+            ));
+        }
+        let line = read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES)?;
+        if line.is_empty() {
             break;
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
         }
+        if headers.len() >= MAX_HEADERS {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "too many HTTP headers",
+            ));
+        }
         if let Some((k, v)) = trimmed.split_once(':') {
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    if let Some(te) = headers.get("transfer-encoding") {
+        if te.to_ascii_lowercase().contains("chunked") {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "chunked transfer-encoding is not supported",
+            ));
         }
     }
 
@@ -71,6 +111,14 @@ pub fn read_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
 
     let mut body = vec![0u8; content_len];
     if content_len > 0 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "request body deadline exceeded",
+            ));
+        }
+        let _ = stream.set_read_timeout(Some(remaining));
         reader.read_exact(&mut body)?;
     }
 
@@ -83,7 +131,7 @@ pub fn read_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
     })
 }
 
-/// Writes an HTTP/1.1 response with optional extra headers.
+/// Writes an HTTP/1.1 response with standard security headers and optional extra headers.
 pub fn write_response(
     stream: &mut TcpStream,
     status: u16,
@@ -102,12 +150,21 @@ pub fn write_response(
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Response",
     };
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\n\
+         Content-Type: {}\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: no-cache\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         X-Frame-Options: DENY\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'\r\n\
+         Connection: close\r\n",
         status,
         reason,
         content_type,

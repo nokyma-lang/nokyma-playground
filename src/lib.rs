@@ -35,7 +35,7 @@ pub struct PlaygroundConfig {
 impl Default for PlaygroundConfig {
     fn default() -> Self {
         Self {
-            bind: "127.0.0.1:8090".into(),
+            bind: std::env::var("PLAYGROUND_BIND").unwrap_or_else(|_| "127.0.0.1:8090".into()),
             nokymac_bin: PathBuf::from(
                 std::env::var("NOKYMAC_BIN").unwrap_or_else(|_| "nokymac".into()),
             ),
@@ -47,6 +47,28 @@ impl Default for PlaygroundConfig {
             max_concurrency: 32,
         }
     }
+}
+
+/// Checks whether a `(method, path)` pair is allowed through `/api/petshop` in public read-only mode.
+pub fn is_petshop_route_allowed(method: &str, path: &str) -> bool {
+    if method != "GET" {
+        return false;
+    }
+    if path == "/health" || path == "/pets" {
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix("/pets/") {
+        if rest.is_empty() || rest.contains("..") {
+            return false;
+        }
+        if !rest.contains('/') {
+            return true;
+        }
+        if let Some((id, tail)) = rest.split_once('/') {
+            return !id.is_empty() && tail == "quote";
+        }
+    }
+    false
 }
 
 /// Running playground server handle supporting graceful shutdown and ephemeral port discovery.
@@ -117,6 +139,9 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
                 active_c.fetch_sub(1, Ordering::Relaxed);
             });
         }
+        if !stop_bg.load(Ordering::SeqCst) {
+            eprintln!("[nokyma-playground] accept loop exited unexpectedly");
+        }
     });
 
     Ok(PlaygroundHandle {
@@ -129,6 +154,16 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
 fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
     let req = match http::read_request(stream) {
         Ok(r) => r,
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+            let _ = http::write_response(
+                stream,
+                501,
+                "application/json",
+                &[],
+                b"{\"ok\":false,\"error\":\"chunked_encoding_not_supported\"}",
+            );
+            return;
+        }
         Err(_) => {
             let _ = http::write_response(
                 stream,
@@ -143,17 +178,13 @@ fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
 
     if req.method == "GET" && req.path == "/api/meta" {
         let reachable = http::check_upstream_reachable(&cfg.petshop_url);
-        let token_configured = std::env::var(&cfg.token_env)
-            .map(|v| !v.is_empty())
-            .unwrap_or(false);
-        let native_ok = sandbox::native_compiler_available();
+        let native_ok = sandbox::native_execution_enabled() && sandbox::native_compiler_available();
         let body = format!(
-            "{{\"version\":\"{}\",\"langs\":[\"en\",\"es\",\"fr\",\"de\",\"pt\",\"it\",\"ja\",\"zh\"],\"snippets\":{},\"petshop\":{{\"url\":{},\"reachable\":{},\"token_configured\":{}}},\"native_available\":{}}}",
+            "{{\"version\":\"{}\",\"langs\":[\"en\",\"es\",\"fr\",\"de\",\"pt\",\"it\",\"ja\",\"zh\"],\"snippets\":{},\"petshop\":{{\"url\":{},\"reachable\":{},\"read_only_proxy\":true}},\"native_available\":{}}}",
             env!("CARGO_PKG_VERSION"),
             assets::snippets_json(),
             json::escape_str(&cfg.petshop_url),
             reachable,
-            token_configured,
             native_ok
         );
         let _ = http::write_response(stream, 200, "application/json", &[], body.as_bytes());
@@ -210,29 +241,34 @@ fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
 
     if let Some(rest) = req.path.strip_prefix("/api/petshop") {
         let upstream_path = if rest.is_empty() { "/" } else { rest };
-        if upstream_path == "/__shutdown" {
+        if req.header("x-nokyma-token") == Some("__server__") {
             let _ = http::write_response(
                 stream,
                 403,
                 "application/json",
                 &[],
-                b"{\"error\":\"shutdown_forbidden_in_playground\"}",
+                b"{\"ok\":false,\"error\":\"server_token_injection_removed\"}",
+            );
+            return;
+        }
+        if !is_petshop_route_allowed(&req.method, upstream_path) {
+            let _ = http::write_response(
+                stream,
+                403,
+                "application/json",
+                &[],
+                b"{\"ok\":false,\"error\":\"route_not_allowed_in_playground\"}",
             );
             return;
         }
         let client_tok = req.header("x-nokyma-token");
-        let resolved_tok = match client_tok {
-            Some("__server__") => std::env::var(&cfg.token_env).ok(),
-            Some(other) => Some(other.to_string()),
-            None => None,
-        };
         let accept_lang = req.header("accept-language");
         match http::proxy_request(
             &cfg.petshop_url,
             &req.method,
             upstream_path,
             &req.query,
-            resolved_tok.as_deref(),
+            client_tok,
             accept_lang,
             &req.body,
         ) {
@@ -281,7 +317,7 @@ mod tests {
     use std::io::{Read, Write};
 
     #[test]
-    fn test_sandbox_capability_policy_and_path_traversal() {
+    fn test_sandbox_capability_policy_fail_closed_and_path_traversal() {
         let pure = json::parse(r#"{"capabilities_required":[],"capabilities_minted":["ClockCap"]}"#).unwrap();
         assert!(sandbox::check_manifest_capabilities(&pure).is_ok());
 
@@ -289,12 +325,32 @@ mod tests {
         let err = sandbox::check_manifest_capabilities(&bad).unwrap_err();
         assert_eq!(err, vec!["FsCap".to_string(), "NetCap".to_string()]);
 
+        // Fail-closed on missing capability arrays
+        let missing = json::parse(r#"{"capabilities_required":[]}"#).unwrap();
+        assert!(sandbox::check_manifest_capabilities(&missing).is_err());
+
+        let empty_obj = json::parse(r#"{}"#).unwrap();
+        assert!(sandbox::check_manifest_capabilities(&empty_obj).is_err());
+
+        // Native action disabled by default
+        let native_resp = sandbox::handle_lang_action(
+            std::path::Path::new("nokymac"),
+            "native",
+            "fn main() -> Int { return 0 }",
+            "en",
+            1000,
+            None,
+            Duration::from_secs(2),
+        );
+        assert_eq!(native_resp.status, 403);
+        assert!(native_resp.body_json.contains("native_disabled_in_public_sandbox"));
+
         assert!(assets::load_static_asset("/../Cargo.toml", None).is_none());
         assert!(assets::load_static_asset("/", None).is_some());
     }
 
     #[test]
-    fn test_playground_static_and_reverse_proxy_token_substitution() {
+    fn test_playground_static_security_headers_and_petshop_allowlist() {
         // Fake PetShop upstream echoing received X-Nokyma-Token and Accept-Language
         let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
         let up_addr = upstream.local_addr().unwrap();
@@ -308,37 +364,62 @@ mod tests {
             }
         });
 
-        let env_key = "NOKYMA_TEST_PG_TOKEN_UNIT";
-        // SAFETY: unique test-only env variable
-        unsafe { std::env::set_var(env_key, "secret-xyz") };
-
         let handle = start(PlaygroundConfig {
             bind: "127.0.0.1:0".into(),
             petshop_url: format!("http://{}", up_addr),
-            token_env: env_key.into(),
             ..PlaygroundConfig::default()
         })
         .unwrap();
 
-        // 1. Static index.html
-        let mut s1 = TcpStream::connect(handle.local_addr()).unwrap();
-        s1.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
-        let mut out1 = String::new();
-        s1.read_to_string(&mut out1).unwrap();
+        let send_raw = |raw: &[u8]| -> String {
+            let mut s = TcpStream::connect(handle.local_addr()).unwrap();
+            s.write_all(raw).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        };
+
+        // 1. Static index.html includes CSP & security headers
+        let out1 = send_raw(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         assert!(out1.contains("200 OK"));
         assert!(out1.contains("Nokyma Playground"));
+        assert!(out1.contains("X-Content-Type-Options: nosniff"));
+        assert!(out1.contains("X-Frame-Options: DENY"));
+        assert!(out1.contains("Content-Security-Policy:"));
 
-        // 2. Proxy with __server__ token substitution + Accept-Language
-        let mut s2 = TcpStream::connect(handle.local_addr()).unwrap();
-        s2.write_all(
-            b"GET /api/petshop/pets HTTP/1.1\r\nHost: localhost\r\nX-Nokyma-Token: __server__\r\nAccept-Language: es\r\nConnection: close\r\n\r\n",
-        )
-        .unwrap();
-        let mut out2 = String::new();
-        s2.read_to_string(&mut out2).unwrap();
-        assert!(out2.contains("X-Upstream-Elapsed-Us:"), "got: {}", out2);
-        assert!(out2.contains("\"tok\":\"secret-xyz\""), "got: {}", out2);
-        assert!(out2.contains("\"lang\":\"es\""), "got: {}", out2);
+        // 2. __server__ token injection is strictly rejected with 403
+        let out2 = send_raw(
+            b"GET /api/petshop/pets HTTP/1.1\r\nHost: localhost\r\nX-Nokyma-Token: __server__\r\nConnection: close\r\n\r\n",
+        );
+        assert!(out2.contains("403 Forbidden"), "got: {}", out2);
+        assert!(out2.contains("server_token_injection_removed"), "got: {}", out2);
+
+        // 3. Disallowed routes (DELETE, POST, /admin/stats, /__shutdown) rejected with 403
+        for req in [
+            b"DELETE /api/petshop/pets/pet-1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".as_slice(),
+            b"POST /api/petshop/pets HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".as_slice(),
+            b"GET /api/petshop/admin/stats HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".as_slice(),
+            b"GET /api/petshop/__shutdown HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".as_slice(),
+        ] {
+            let resp = send_raw(req);
+            assert!(resp.contains("403 Forbidden"), "expected 403, got: {}", resp);
+            assert!(resp.contains("route_not_allowed_in_playground"), "got: {}", resp);
+        }
+
+        // 4. Chunked transfer-encoding rejected with 501
+        let out_chunked = send_raw(
+            b"POST /api/lang/check HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n",
+        );
+        assert!(out_chunked.contains("501 Not Implemented"), "got: {}", out_chunked);
+
+        // 5. Allowed read-only route (GET /api/petshop/pets) proxies cleanly without token injection
+        let out_ok = send_raw(
+            b"GET /api/petshop/pets HTTP/1.1\r\nHost: localhost\r\nAccept-Language: es\r\nConnection: close\r\n\r\n",
+        );
+        assert!(out_ok.contains("200 OK"), "got: {}", out_ok);
+        assert!(out_ok.contains("X-Upstream-Elapsed-Us:"), "got: {}", out_ok);
+        assert!(out_ok.contains("\"tok\":\"\""), "got: {}", out_ok);
+        assert!(out_ok.contains("\"lang\":\"es\""), "got: {}", out_ok);
 
         handle.shutdown();
         let _ = up_thread.join();

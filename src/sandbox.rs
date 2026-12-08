@@ -1,20 +1,33 @@
 //! Subprocess sandbox for running `nokymac` safely from the Playground web API.
 //!
 //! Security model:
-//! - Source capped at 64 KiB; captured output capped at 256 KiB.
-//! - Runs in a fresh unique temporary directory cleaned up on exit.
+//! - Source capped at 64 KiB; captured stdout/stderr bounded to 256 KiB via streaming readers.
+//! - Runs in a fresh unique `0700` temporary directory cleaned up on exit.
 //! - Cleared environment (`PATH`, `NOKYMA_LANG`, `HOME=tempdir` only).
-//! - Hard wall-clock timeout (kills child process on expiry).
-//! - Before `run` or `native`, audits capabilities via `nokymac inspect --json` and rejects any
-//!   program requiring or minting capabilities outside `{"ClockCap"}` (`HTTP 403 capability_denied`).
+//! - Hard wall-clock timeout killing the entire child process group (`-pgid` `SIGKILL`).
+//! - Fail-closed capability audit via `nokymac inspect --json`: malformed or incomplete manifests
+//!   are rejected; any capability outside `{"ClockCap"}` returns `HTTP 403 capability_denied`.
+//! - Native ELF compilation/execution (`native`) is disabled by default unless
+//!   `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1` is explicitly set in an isolated host/container.
 
 use crate::json::{self, Json};
 use std::fs;
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn setpgid(pid: i32, pgid: i32) -> i32;
+    fn kill(pid: i32, sig: i32) -> i32;
+}
 
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 256 * 1024;
@@ -36,8 +49,20 @@ fn fresh_temp_dir(prefix: &str) -> Result<PathBuf, String> {
         std::process::id(),
         id
     ));
-    fs::create_dir_all(&dir).map_err(|e| format!("failed to create sandbox dir: {}", e))?;
+    fs::create_dir(&dir).map_err(|e| format!("failed to create sandbox dir: {}", e))?;
+    #[cfg(unix)]
+    {
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("failed to chmod 0700 sandbox dir: {}", e))?;
+    }
     Ok(dir)
+}
+
+/// Returns true only when native AOT execution is explicitly opted-in via environment.
+pub fn native_execution_enabled() -> bool {
+    std::env::var("NOKYMA_PLAYGROUND_ALLOW_NATIVE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
 }
 
 /// Checks if a C compiler (`gcc` or `cc`) is available for Native AOT mode.
@@ -51,19 +76,21 @@ pub fn native_compiler_available() -> bool {
         .unwrap_or(false)
 }
 
-/// Evaluates the playground capability policy on a parsed `inspect --json` manifest.
-/// Returns `Ok(())` if allowed, or `Err(disallowed_caps)` if any capability outside `ClockCap`
-/// is required or minted.
+/// Evaluates the playground capability policy on a parsed `inspect --json` manifest (fail-closed).
+/// Returns `Ok(())` if allowed, or `Err(disallowed_caps)` if the schema is missing/malformed or
+/// any capability outside `ClockCap` is required or minted.
 pub fn check_manifest_capabilities(manifest: &Json) -> Result<(), Vec<String>> {
     let mut denied = Vec::new();
     for field in ["capabilities_required", "capabilities_minted"] {
-        if let Some(arr) = manifest.get(field).and_then(|v| v.as_arr()) {
-            for item in arr {
-                if let Some(cap) = item.as_str() {
-                    if cap != "ClockCap" && !denied.iter().any(|c| c == cap) {
-                        denied.push(cap.to_string());
-                    }
-                }
+        let Some(arr) = manifest.get(field).and_then(|v| v.as_arr()) else {
+            return Err(vec![format!("invalid_manifest_missing_{}", field)]);
+        };
+        for item in arr {
+            let Some(cap) = item.as_str() else {
+                return Err(vec![format!("invalid_manifest_entry_in_{}", field)]);
+            };
+            if cap != "ClockCap" && !denied.iter().any(|c| c == cap) {
+                denied.push(cap.to_string());
             }
         }
     }
@@ -82,6 +109,19 @@ struct CmdResult {
     elapsed_ms: f64,
 }
 
+fn read_bounded<R: Read>(mut reader: R, limit: usize) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let _ = reader.by_ref().take(limit as u64).read_to_end(&mut buf);
+    // Drain any excess bytes without storing them so the child never blocks on a full pipe
+    let mut sink = [0u8; 4096];
+    while let Ok(n) = reader.read(&mut sink) {
+        if n == 0 {
+            break;
+        }
+    }
+    buf
+}
+
 fn run_with_timeout(
     bin: &Path,
     args: &[&str],
@@ -91,8 +131,8 @@ fn run_with_timeout(
 ) -> Result<CmdResult, String> {
     let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
     let started = Instant::now();
-    let mut child = Command::new(bin)
-        .args(args)
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
         .current_dir(workdir)
         .env_clear()
         .env("PATH", path_env)
@@ -100,39 +140,65 @@ fn run_with_timeout(
         .env("HOME", workdir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(unix)]
+    unsafe {
+        cmd.pre_exec(|| {
+            setpgid(0, 0);
+            Ok(())
+        });
+    }
+
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn '{}': {}", bin.display(), e))?;
 
+    let child_pid = child.id();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let t_out = thread::spawn(move || {
+        stdout_pipe
+            .map(|p| read_bounded(p, MAX_OUTPUT_BYTES))
+            .unwrap_or_default()
+    });
+    let t_err = thread::spawn(move || {
+        stderr_pipe
+            .map(|p| read_bounded(p, MAX_OUTPUT_BYTES))
+            .unwrap_or_default()
+    });
+
     let mut timed_out = false;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(st)) => break st,
             Ok(None) => {
                 if started.elapsed() >= timeout {
+                    #[cfg(unix)]
+                    unsafe {
+                        kill(-(child_pid as i32), 9);
+                    }
                     let _ = child.kill();
                     timed_out = true;
-                    break;
+                    break child
+                        .wait()
+                        .map_err(|e| format!("wait after kill error: {}", e))?;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(e) => return Err(format!("wait error: {}", e)),
         }
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("output read error: {}", e))?;
+    };
+
+    let out_bytes = t_out.join().unwrap_or_default();
+    let err_bytes = t_err.join().unwrap_or_default();
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let mut stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    if stdout.len() > MAX_OUTPUT_BYTES {
-        stdout.truncate(MAX_OUTPUT_BYTES);
-    }
-    if stderr.len() > MAX_OUTPUT_BYTES {
-        stderr.truncate(MAX_OUTPUT_BYTES);
-    }
+    let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
+    let stderr = String::from_utf8_lossy(&err_bytes).into_owned();
+
     Ok(CmdResult {
-        success: !timed_out && out.status.success(),
+        success: !timed_out && status.success(),
         timed_out,
         stdout,
         stderr,
@@ -149,7 +215,13 @@ fn audit_capabilities(
 ) -> Result<(), SandboxOutput> {
     let insp = match run_with_timeout(
         nokymac,
-        &["--lang", lang, "inspect", "--json", src_file.to_str().unwrap_or("main.nk")],
+        &[
+            "--lang",
+            lang,
+            "inspect",
+            "--json",
+            src_file.to_str().unwrap_or("main.nk"),
+        ],
         workdir,
         lang,
         timeout,
@@ -174,7 +246,11 @@ fn audit_capabilities(
         let out_field = if json::parse(raw).is_ok() {
             raw.to_string()
         } else {
-            json::escape_str(if !raw.is_empty() { raw } else { insp.stderr.trim() })
+            json::escape_str(if !raw.is_empty() {
+                raw
+            } else {
+                insp.stderr.trim()
+            })
         };
         return Err(SandboxOutput {
             status: 200,
@@ -184,17 +260,25 @@ fn audit_capabilities(
             ),
         });
     }
-    if let Ok(manifest) = json::parse(insp.stdout.trim()) {
-        if let Err(denied) = check_manifest_capabilities(&manifest) {
-            let caps_json: Vec<String> = denied.iter().map(|c| json::escape_str(c)).collect();
+    // Fail-closed: if inspect JSON cannot be parsed or lacks capability fields, deny execution.
+    let manifest = match json::parse(insp.stdout.trim()) {
+        Ok(m) => m,
+        Err(_) => {
             return Err(SandboxOutput {
-                status: 403,
-                body_json: format!(
-                    "{{\"ok\":false,\"error\":\"capability_denied\",\"capabilities\":[{}]}}",
-                    caps_json.join(",")
-                ),
+                status: 500,
+                body_json: "{\"ok\":false,\"error\":\"capability_audit_parse_failed\"}".into(),
             });
         }
+    };
+    if let Err(denied) = check_manifest_capabilities(&manifest) {
+        let caps_json: Vec<String> = denied.iter().map(|c| json::escape_str(c)).collect();
+        return Err(SandboxOutput {
+            status: 403,
+            body_json: format!(
+                "{{\"ok\":false,\"error\":\"capability_denied\",\"capabilities\":[{}]}}",
+                caps_json.join(",")
+            ),
+        });
     }
     Ok(())
 }
@@ -325,10 +409,21 @@ pub fn handle_lang_action(
                 )
             }
         },
-        "native" => match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
-            Err(denied) => denied,
-            Ok(()) => run_native_vs_vm(nokymac, &src_file, &workdir, lang, max_steps, timeout),
-        },
+        "native" => {
+            if !native_execution_enabled() {
+                SandboxOutput {
+                    status: 403,
+                    body_json: "{\"ok\":false,\"error\":\"native_disabled_in_public_sandbox\",\"hint\":\"Set NOKYMA_PLAYGROUND_ALLOW_NATIVE=1 only inside an isolated container/VM\"}".into(),
+                }
+            } else {
+                match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
+                    Err(denied) => denied,
+                    Ok(()) => {
+                        run_native_vs_vm(nokymac, &src_file, &workdir, lang, max_steps, timeout)
+                    }
+                }
+            }
+        }
         _ => SandboxOutput {
             status: 404,
             body_json: "{\"ok\":false,\"error\":\"unknown_action\"}".into(),
@@ -519,5 +614,28 @@ fn run_native_vs_vm(
             json::escape_str(native_run.stdout.trim()),
             vm_json
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_run_with_timeout_streams_large_output_without_deadlock() {
+        let dir = fresh_temp_dir("pipe_stream").unwrap();
+        // Emit 300 KiB (> 64 KiB pipe buffer and > 256 KiB MAX_OUTPUT_BYTES)
+        let res = run_with_timeout(
+            Path::new("sh"),
+            &["-c", "head -c 307200 /dev/zero | tr '\\0' 'A'"],
+            &dir,
+            "en",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(res.success, "expected large stdout stream to finish cleanly");
+        assert!(!res.timed_out);
+        assert_eq!(res.stdout.len(), MAX_OUTPUT_BYTES);
     }
 }
