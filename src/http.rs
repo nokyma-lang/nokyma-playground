@@ -1,5 +1,6 @@
 //! Hardened zero-dependency HTTP/1.1 request parser (RFC 9112), response writer,
-//! per-IP token-bucket rate limiter, and PetShop reverse proxy client (Phase 17.3).
+//! bounded LRU+TTL per-IP token-bucket rate limiter, and PetShop reverse proxy client
+//! (Phase 17.3 / Phase 23 Gate B).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -15,44 +16,155 @@ pub const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
 pub const MAX_TOTAL_HEADER_BYTES: usize = 32 * 1024;
 /// Maximum number of HTTP headers per request.
 pub const MAX_HEADERS: usize = 64;
+/// Maximum number of HTTP trailer lines after a `0\r\n` chunk.
+pub const MAX_TRAILERS: usize = 16;
 /// Total wall-clock deadline to receive an entire HTTP request (defeats slowloris).
 pub const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+/// Default hard maximum number of tracked client IPs in [`IpRateLimiter`].
+pub const DEFAULT_RATE_LIMIT_MAX_ENTRIES: usize = 8192;
+/// Default idle TTL for tracked client IPs in [`IpRateLimiter`].
+pub const DEFAULT_RATE_LIMIT_TTL: Duration = Duration::from_secs(120);
 
-/// Thread-safe per-IP token-bucket rate limiter (prevents single-IP flood DoS).
+struct BucketEntry {
+    tokens: f64,
+    last_refill: Instant,
+    last_seq: u64,
+}
+
+struct RateLimiterState {
+    buckets: HashMap<IpAddr, BucketEntry>,
+    lru: BTreeMap<u64, IpAddr>,
+    seq: u64,
+}
+
+/// Thread-safe per-IP token-bucket rate limiter with hard LRU + TTL memory cap
+/// (prevents both single-IP flood DoS and distributed IP-rotation OOM).
 pub struct IpRateLimiter {
     capacity: f64,
     refill_per_sec: f64,
-    buckets: Mutex<HashMap<IpAddr, (f64, Instant)>>,
+    max_entries: usize,
+    ttl: Duration,
+    state: Mutex<RateLimiterState>,
 }
 
 impl IpRateLimiter {
+    /// Creates a rate limiter with the default hard cap (8,192 IPs) and 120s idle TTL.
     pub fn new(capacity: f64, refill_per_sec: f64) -> Self {
+        Self::with_limits(
+            capacity,
+            refill_per_sec,
+            DEFAULT_RATE_LIMIT_MAX_ENTRIES,
+            DEFAULT_RATE_LIMIT_TTL,
+        )
+    }
+
+    /// Creates a rate limiter with explicit `max_entries` LRU capacity and `ttl`.
+    pub fn with_limits(
+        capacity: f64,
+        refill_per_sec: f64,
+        max_entries: usize,
+        ttl: Duration,
+    ) -> Self {
         Self {
             capacity,
             refill_per_sec,
-            buckets: Mutex::new(HashMap::new()),
+            max_entries: max_entries.max(1),
+            ttl,
+            state: Mutex::new(RateLimiterState {
+                buckets: HashMap::new(),
+                lru: BTreeMap::new(),
+                seq: 0,
+            }),
         }
     }
 
+    /// Returns the current number of tracked IP buckets (always `<= max_entries`).
+    pub fn len(&self) -> usize {
+        self.state.lock().map(|g| g.buckets.len()).unwrap_or(0)
+    }
+
+    /// Returns true if no IP buckets are currently tracked.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Returns the configured hard maximum number of tracked IP buckets.
+    pub fn max_entries(&self) -> usize {
+        self.max_entries
+    }
+
+    /// Checks and consumes one token for `ip`, evicting expired TTL and LRU entries first.
     pub fn allow(&self, ip: IpAddr) -> bool {
         let now = Instant::now();
-        let Ok(mut guard) = self.buckets.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return false;
         };
-        if guard.len() > 8192 {
-            // Bound memory under IP spoofing / distributed scan
-            guard.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(120));
+
+        // 1. Evict expired entries from the oldest end of the LRU index (amortized O(1)).
+        loop {
+            let Some((&oldest_seq, &oldest_ip)) = state.lru.iter().next() else {
+                break;
+            };
+            let expired = state
+                .buckets
+                .get(&oldest_ip)
+                .map(|b| now.saturating_duration_since(b.last_refill) >= self.ttl)
+                .unwrap_or(true);
+            if expired {
+                state.lru.remove(&oldest_seq);
+                state.buckets.remove(&oldest_ip);
+            } else {
+                break;
+            }
         }
-        let entry = guard.entry(ip).or_insert((self.capacity, now));
-        let elapsed = now.duration_since(entry.1).as_secs_f64();
-        entry.0 = (entry.0 + elapsed * self.refill_per_sec).min(self.capacity);
-        entry.1 = now;
-        if entry.0 >= 1.0 {
-            entry.0 -= 1.0;
-            true
+
+        // 2. Allocate next monotonic LRU sequence number.
+        state.seq = state.seq.wrapping_add(1);
+        let new_seq = state.seq;
+
+        if let Some(entry) = state.buckets.get_mut(&ip) {
+            let old_seq = entry.last_seq;
+            let elapsed = now.saturating_duration_since(entry.last_refill).as_secs_f64();
+            entry.tokens = (entry.tokens + elapsed * self.refill_per_sec).min(self.capacity);
+            entry.last_refill = now;
+            entry.last_seq = new_seq;
+            let allowed = if entry.tokens >= 1.0 {
+                entry.tokens -= 1.0;
+                true
+            } else {
+                false
+            };
+            state.lru.remove(&old_seq);
+            state.lru.insert(new_seq, ip);
+            return allowed;
+        }
+
+        // 3. Hard LRU bound: evict least-recently-used IP(s) before inserting a new IP.
+        while state.buckets.len() >= self.max_entries {
+            if let Some((_, victim_ip)) = state.lru.pop_first() {
+                state.buckets.remove(&victim_ip);
+            } else {
+                state.buckets.clear();
+                break;
+            }
+        }
+
+        let allowed = self.capacity >= 1.0;
+        let initial_tokens = if allowed {
+            self.capacity - 1.0
         } else {
-            false
-        }
+            self.capacity
+        };
+        state.buckets.insert(
+            ip,
+            BucketEntry {
+                tokens: initial_tokens,
+                last_refill: now,
+                last_seq: new_seq,
+            },
+        );
+        state.lru.insert(new_seq, ip);
+        allowed
     }
 }
 
@@ -72,6 +184,48 @@ impl HttpRequest {
     }
 }
 
+/// `Read` adapter over `TcpStream` that recomputes and applies the true remaining
+/// [`REQUEST_DEADLINE`] as `SO_RCVTIMEO` before every underlying socket read,
+/// preventing Slowloris trickle attacks from resetting the timeout.
+struct DeadlineTcpReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineTcpReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let now = Instant::now();
+        let Some(remaining) = self.deadline.checked_duration_since(now) else {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "request deadline exceeded",
+            ));
+        };
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "request deadline exceeded",
+            ));
+        }
+        // Clamp to at least 1ms because Linux treats 0s SO_RCVTIMEO as infinite timeout.
+        let sock_timeout = remaining.max(Duration::from_millis(1));
+        self.stream.set_read_timeout(Some(sock_timeout))?;
+        match self.stream.read(buf) {
+            Ok(n) => Ok(n),
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock
+                    || e.kind() == io::ErrorKind::TimedOut =>
+            {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "request deadline exceeded",
+                ))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
 fn read_bounded_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<String> {
     let mut buf = Vec::new();
     let mut limited = reader.take((limit + 1) as u64);
@@ -85,6 +239,30 @@ fn read_bounded_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Str
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// Strictly validates an RFC 9112 `Transfer-Encoding` header value.
+/// Only a single `chunked` transfer coding is accepted; unknown codings,
+/// empty list items, or duplicates are rejected with `InvalidData`.
+fn parse_strict_transfer_encoding(value: &str) -> io::Result<()> {
+    let mut codings = Vec::new();
+    for part in value.split(',') {
+        let token = part.trim();
+        if token.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "empty coding in Transfer-Encoding header",
+            ));
+        }
+        codings.push(token.to_ascii_lowercase());
+    }
+    if codings.len() != 1 || codings[0] != "chunked" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unsupported or duplicate Transfer-Encoding coding",
+        ));
+    }
+    Ok(())
+}
+
 fn read_chunked_body<R: BufRead>(reader: &mut R, deadline: Instant) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
@@ -95,7 +273,7 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, deadline: Instant) -> io::Resul
             ));
         }
         let size_line = read_bounded_line(reader, 256)?;
-        if size_line.is_empty() {
+        if size_line.is_empty() || !size_line.ends_with('\n') {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "truncated chunked stream",
@@ -107,22 +285,66 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, deadline: Instant) -> io::Resul
             .next()
             .unwrap_or("")
             .trim();
-        if size_hex.is_empty() || size_hex.len() > 8 {
+        if size_hex.is_empty()
+            || size_hex.len() > 8
+            || !size_hex.bytes().all(|b| b.is_ascii_hexdigit())
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid chunk size",
             ));
         }
-        let chunk_len = usize::from_str_radix(size_hex, 16).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidData, "non-hex chunk size")
-        })?;
+        let chunk_len = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "non-hex chunk size"))?;
         if chunk_len == 0 {
-            // Drain optional trailer lines until empty line (capped to 16 trailers)
-            for _ in 0..16 {
+            // RFC 9112 §7.1: consume optional trailer-section (max 16 trailers) and REQUIRE
+            // the terminating empty line (`\r\n`).
+            let mut terminated = false;
+            let mut trailers_seen = 0usize;
+            for _ in 0..=MAX_TRAILERS {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "chunked trailer deadline exceeded",
+                    ));
+                }
                 let trailer = read_bounded_line(reader, MAX_HEADER_LINE_BYTES)?;
-                if trailer.trim_end_matches(['\r', '\n']).is_empty() {
+                if trailer.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "missing terminating empty line after chunked body",
+                    ));
+                }
+                if trailer == "\r\n" {
+                    terminated = true;
                     break;
                 }
+                if !trailer.ends_with("\r\n") {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "malformed chunked trailer line ending",
+                    ));
+                }
+                let trimmed = trailer.trim_end_matches("\r\n");
+                if !trimmed.contains(':') {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "malformed chunked trailer field",
+                    ));
+                }
+                trailers_seen += 1;
+                if trailers_seen > MAX_TRAILERS {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "too many chunked trailers",
+                    ));
+                }
+            }
+            if !terminated {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "missing terminating empty line after chunked trailers",
+                ));
             }
             break;
         }
@@ -148,12 +370,18 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, deadline: Instant) -> io::Resul
     Ok(out)
 }
 
-/// Parses an HTTP/1.1 request from any `BufRead` with RFC 9112 chunked support,
+/// Parses an HTTP/1.1 request from any `BufRead` with strict RFC 9112 chunked support,
 /// anti-smuggling checks, header caps, and absolute wall-clock deadline.
 pub fn parse_request_from_reader<R: BufRead>(
     reader: &mut R,
     deadline: Instant,
 ) -> io::Result<HttpRequest> {
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "request deadline exceeded",
+        ));
+    }
     let req_line = read_bounded_line(reader, MAX_HEADER_LINE_BYTES)?;
     if req_line.is_empty() {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "empty request"));
@@ -205,6 +433,12 @@ pub fn parse_request_from_reader<R: BufRead>(
             let key = k.trim().to_ascii_lowercase();
             let val = v.trim().to_string();
             if key == "content-length" {
+                if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid Content-Length header",
+                    ));
+                }
                 if let Some(prev) = headers.get(&key) {
                     if prev != &val {
                         return Err(io::Error::new(
@@ -213,15 +447,20 @@ pub fn parse_request_from_reader<R: BufRead>(
                         ));
                     }
                 }
+            } else if key == "transfer-encoding" {
+                if headers.contains_key(&key) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "duplicate Transfer-Encoding header",
+                    ));
+                }
+                parse_strict_transfer_encoding(&val)?;
             }
             headers.insert(key, val);
         }
     }
 
-    let is_chunked = headers
-        .get("transfer-encoding")
-        .map(|te| te.to_ascii_lowercase().contains("chunked"))
-        .unwrap_or(false);
+    let is_chunked = headers.contains_key("transfer-encoding");
 
     if is_chunked && headers.contains_key("content-length") {
         // RFC 9112 §6.3: reject TE + CL smuggling
@@ -268,13 +507,25 @@ pub fn parse_request_from_reader<R: BufRead>(
     })
 }
 
-/// Reads one HTTP/1.1 request from `stream` with bounded lines, headers, body, and total deadline.
+/// Reads one HTTP/1.1 request from `stream` with bounded lines, headers, body, and
+/// true per-read enforcement of [`REQUEST_DEADLINE`].
 pub fn read_request(stream: &mut TcpStream) -> io::Result<HttpRequest> {
-    let deadline = Instant::now() + REQUEST_DEADLINE;
-    let _ = stream.set_read_timeout(Some(REQUEST_DEADLINE));
+    read_request_with_deadline(stream, REQUEST_DEADLINE)
+}
+
+/// Reads one HTTP/1.1 request from `stream` with an explicit total wall-clock `timeout`.
+pub fn read_request_with_deadline(
+    stream: &mut TcpStream,
+    timeout: Duration,
+) -> io::Result<HttpRequest> {
+    let deadline = Instant::now() + timeout;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let deadline_reader = DeadlineTcpReader {
+        stream: stream.try_clone()?,
+        deadline,
+    };
+    let mut reader = BufReader::new(deadline_reader);
     parse_request_from_reader(&mut reader, deadline)
 }
 
@@ -295,6 +546,7 @@ pub fn write_response(
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        408 => "Request Timeout",
         413 => "Payload Too Large",
         429 => "Too Many Requests",
         500 => "Internal Server Error",

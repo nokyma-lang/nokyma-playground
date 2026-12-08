@@ -168,6 +168,16 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
 fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
     let req = match http::read_request(stream) {
         Ok(r) => r,
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+            let _ = http::write_response(
+                stream,
+                408,
+                "application/json",
+                &[],
+                b"{\"ok\":false,\"error\":\"request_timeout\"}",
+            );
+            return;
+        }
         Err(e) if e.kind() == io::ErrorKind::Unsupported => {
             let _ = http::write_response(
                 stream,
