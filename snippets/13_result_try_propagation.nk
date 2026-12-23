@@ -1,28 +1,28 @@
-// title: Generic Result & ? propagation
-// description: Early-return error propagation with ? over a generic Outcome[T, E] ADT — zero exceptions, zero hidden panics (Result[T, E] is predeclared post-v1.1.2).
-type Outcome[T, E] = Ok(T) | Err(E)
+// title: Result ADT & ? propagation
+// description: Early-return error propagation with ? — zero exceptions, zero hidden panics (post-v1.1.2 predeclares generic Result[T, E] + ?).
+type IntOutcome = Ok(Int) | Err(String)
 
-fn parse_positive(raw: String) -> Outcome[Int, String] {
+fn parse_positive(raw: String) -> IntOutcome {
     let n = to_int(raw)
     if n <= 0 {
-        return Outcome::Err("expected positive integer, got: " + raw)
+        return IntOutcome::Err("expected positive integer, got: " + raw)
     }
-    return Outcome::Ok(n)
+    return IntOutcome::Ok(n)
 }
 
-fn total_cents(qty_raw: String, unit_cents: Int) -> Outcome[Int, String] {
+fn total_cents(qty_raw: String, unit_cents: Int) -> IntOutcome {
     let qty = parse_positive(qty_raw)?
-    return Outcome::Ok(qty * unit_cents)
+    return IntOutcome::Ok(qty * unit_cents)
 }
 
 fn main() -> String {
     let ok = match total_cents("3", 450) {
-        Outcome::Ok(c) => "ok=" + to_string(c),
-        Outcome::Err(e) => "err=" + e,
+        IntOutcome::Ok(c) => "ok=" + to_string(c),
+        IntOutcome::Err(e) => "err=" + e,
     }
     let bad = match total_cents("0", 450) {
-        Outcome::Ok(c) => "ok=" + to_string(c),
-        Outcome::Err(e) => "err=" + e,
+        IntOutcome::Ok(c) => "ok=" + to_string(c),
+        IntOutcome::Err(e) => "err=" + e,
     }
     let out = ok + " | " + bad
     print(out)
