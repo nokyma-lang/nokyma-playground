@@ -1,18 +1,17 @@
-// title: Sum types and pattern matching
-// description: Algebraic data types with payloads, exhaustive match as an expression and safe division without exceptions.
-type Outcome = Ok(Int) | Err(String)
+// title: Sum types, Result[T, E] and pattern matching
+// description: Predeclared generic Result[T, E] with exhaustive match expressions and safe division without exceptions.
 
-fn safe_div(a: Int, b: Int) -> Outcome {
+fn safe_div(a: Int, b: Int) -> Result[Int, String] {
     if b == 0 {
-        return Outcome::Err("division by zero")
+        return Result::Err("division by zero")
     }
-    return Outcome::Ok(a / b)
+    return Result::Ok(a / b)
 }
 
-fn describe(o: Outcome) -> String {
-    return match o {
-        Outcome::Ok(v) => "ok: " + to_string(v),
-        Outcome::Err(reason) => "error: " + reason,
+fn describe(r: Result[Int, String]) -> String {
+    return match r {
+        Result::Ok(v) => "ok: " + to_string(v),
+        Result::Err(reason) => "error: " + reason,
     }
 }
 

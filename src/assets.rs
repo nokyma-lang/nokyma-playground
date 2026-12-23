@@ -12,18 +12,66 @@ pub struct SnippetDef {
 }
 
 pub const SNIPPETS: &[SnippetDef] = &[
-    SnippetDef { id: "01_hello_pipeline", raw: include_str!("../snippets/01_hello_pipeline.nk") },
-    SnippetDef { id: "02_refinements_contracts", raw: include_str!("../snippets/02_refinements_contracts.nk") },
-    SnippetDef { id: "03_contract_violation", raw: include_str!("../snippets/03_contract_violation.nk") },
-    SnippetDef { id: "04_unique_use_after_move", raw: include_str!("../snippets/04_unique_use_after_move.nk") },
-    SnippetDef { id: "05_non_exhaustive_match", raw: include_str!("../snippets/05_non_exhaustive_match.nk") },
-    SnippetDef { id: "06_adts_match", raw: include_str!("../snippets/06_adts_match.nk") },
-    SnippetDef { id: "07_while_lists", raw: include_str!("../snippets/07_while_lists.nk") },
-    SnippetDef { id: "08_interfaces", raw: include_str!("../snippets/08_interfaces.nk") },
-    SnippetDef { id: "09_fib_collatz_bench", raw: include_str!("../snippets/09_fib_collatz_bench.nk") },
-    SnippetDef { id: "10_matrix_compute", raw: include_str!("../snippets/10_matrix_compute.nk") },
-    SnippetDef { id: "11_capability_denied", raw: include_str!("../snippets/11_capability_denied.nk") },
-    SnippetDef { id: "12_i18n_money_dates", raw: include_str!("../snippets/12_i18n_money_dates.nk") },
+    SnippetDef {
+        id: "01_hello_pipeline",
+        raw: include_str!("../snippets/01_hello_pipeline.nk"),
+    },
+    SnippetDef {
+        id: "02_refinements_contracts",
+        raw: include_str!("../snippets/02_refinements_contracts.nk"),
+    },
+    SnippetDef {
+        id: "03_contract_violation",
+        raw: include_str!("../snippets/03_contract_violation.nk"),
+    },
+    SnippetDef {
+        id: "04_unique_use_after_move",
+        raw: include_str!("../snippets/04_unique_use_after_move.nk"),
+    },
+    SnippetDef {
+        id: "05_non_exhaustive_match",
+        raw: include_str!("../snippets/05_non_exhaustive_match.nk"),
+    },
+    SnippetDef {
+        id: "06_adts_match",
+        raw: include_str!("../snippets/06_adts_match.nk"),
+    },
+    SnippetDef {
+        id: "07_while_lists",
+        raw: include_str!("../snippets/07_while_lists.nk"),
+    },
+    SnippetDef {
+        id: "08_interfaces",
+        raw: include_str!("../snippets/08_interfaces.nk"),
+    },
+    SnippetDef {
+        id: "09_fib_collatz_bench",
+        raw: include_str!("../snippets/09_fib_collatz_bench.nk"),
+    },
+    SnippetDef {
+        id: "10_matrix_compute",
+        raw: include_str!("../snippets/10_matrix_compute.nk"),
+    },
+    SnippetDef {
+        id: "11_capability_denied",
+        raw: include_str!("../snippets/11_capability_denied.nk"),
+    },
+    SnippetDef {
+        id: "12_i18n_money_dates",
+        raw: include_str!("../snippets/12_i18n_money_dates.nk"),
+    },
+    SnippetDef {
+        id: "13_result_try_propagation",
+        raw: include_str!("../snippets/13_result_try_propagation.nk"),
+    },
+    SnippetDef {
+        id: "14_maps_and_closures",
+        raw: include_str!("../snippets/14_maps_and_closures.nk"),
+    },
+    SnippetDef {
+        id: "15_concurrency_channels",
+        raw: include_str!("../snippets/15_concurrency_channels.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.
@@ -51,7 +99,10 @@ pub fn snippets_json() -> String {
 }
 
 /// Resolves a static asset path (protecting against `..` path traversal).
-pub fn load_static_asset(req_path: &str, web_override: Option<&Path>) -> Option<(&'static str, Vec<u8>)> {
+pub fn load_static_asset(
+    req_path: &str,
+    web_override: Option<&Path>,
+) -> Option<(&'static str, Vec<u8>)> {
     let rel = match req_path {
         "/" | "/index.html" => "index.html",
         p => p.trim_start_matches('/'),

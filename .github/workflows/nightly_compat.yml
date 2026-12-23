@@ -9,7 +9,7 @@ on:
 
 jobs:
   compat-smoke:
-    name: Live Sandbox Smoke Test vs Latest nokymac
+    name: Smoke Test Playground against latest nokymac
     runs-on: ubuntu-latest
     steps:
       - name: Checkout nokyma-playground
@@ -18,36 +18,41 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Download latest nokymac release (or build main fallback)
+      - name: Install latest nokymac release (or build from main)
         run: |
-          if curl -fsSL "https://github.com/nokyma-lang/nokyma/releases/latest/download/nokymac-linux-x86_64.tar.gz" -o /tmp/nokymac.tar.gz; then
-            mkdir -p /tmp/nokyma-pkg
-            tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg
-            install -m 0755 /tmp/nokyma-pkg/nokymac /tmp/nokymac
-            echo "NOKYMAC_BIN=/tmp/nokymac" >> "$GITHUB_ENV"
-          else
-            git clone --depth 1 https://github.com/nokyma-lang/nokyma.git /tmp/nokyma-core
-            cargo build --release --manifest-path /tmp/nokyma-core/Cargo.toml -p nokymac
-            echo "NOKYMAC_BIN=/tmp/nokyma-core/target/release/nokymac" >> "$GITHUB_ENV"
+          TAG="$(curl -fsSL https://api.github.com/repos/nokyma-lang/nokyma/releases/latest | jq -r '.tag_name // empty')"
+          if [ -n "$TAG" ]; then
+            ARCHIVE="nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
+            BASE_URL="https://github.com/nokyma-lang/nokyma/releases/download/${TAG}"
+            if curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}" && curl -fsSL "${BASE_URL}/${ARCHIVE}.sha256" -o "/tmp/${ARCHIVE}.sha256"; then
+              (cd /tmp && sha256sum -c "${ARCHIVE}.sha256")
+              mkdir -p /tmp/nokyma-pkg
+              tar -xzf "/tmp/${ARCHIVE}" -C /tmp/nokyma-pkg
+              install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac
+            fi
           fi
+          if ! command -v nokymac >/dev/null 2>&1; then
+            git clone --depth 1 https://github.com/nokyma-lang/nokyma.git /tmp/nokyma-core
+            cargo build --release --locked --manifest-path /tmp/nokyma-core/Cargo.toml -p nokymac
+            cp /tmp/nokyma-core/target/release/nokymac /usr/local/bin/nokymac
+          fi
+          nokymac version --json
 
       - name: Build nokyma-playground
-        run: cargo build --release
+        run: cargo build --release --locked
 
-      - name: Run live HTTP sandbox verification
+      - name: Smoke test Language Lab & fail-closed capability gate
         run: |
-          ./target/release/nokyma-playground --bind 127.0.0.1:18090 --nokymac "$NOKYMAC_BIN" &
+          ./target/release/nokyma-playground --bind 127.0.0.1:18090 --nokymac /usr/local/bin/nokymac &
           PG_PID=$!
-          trap "kill $PG_PID 2>/dev/null || true" EXIT
+          trap "kill $PG_PID || true" EXIT
           sleep 1
-
-          curl -fsS http://127.0.0.1:18090/api/meta | grep -q '"snippets"'
-          curl -fsS -X POST http://127.0.0.1:18090/api/lang/run \
-            -H 'Content-Type: application/json' \
-            -d '{"source":"fn main() -> Int { 21 * 2 }","lang":"en"}' | grep -q '42'
-
-          # Verify capability sandbox rejects FsCap with HTTP 403
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:18090/api/lang/run \
-            -H 'Content-Type: application/json' \
-            -d '{"source":"fn main() -> Int {\n    let f = fs_sandbox(\"/tmp\")\n    0\n}","lang":"en"}')
-          test "$STATUS" = "403"
+          curl -sf http://127.0.0.1:18090/api/meta | grep -q '"snippets"'
+          curl -sf -X POST -H "Content-Type: application/json" \
+            -d '{"source":"fn main() -> Int { return 21 * 2 }"}' \
+            http://127.0.0.1:18090/api/lang/run | grep -q '42'
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" \
+            -d '{"source":"fn main() -> String {\n let fs = fs_sandbox(\"/tmp\")\n return \"bad\"\n}"}' \
+            http://127.0.0.1:18090/api/lang/run)
+          test "$CODE" = "403"
+          echo "OK: Nightly compatibility smoke test passed (cap gate HTTP $CODE)"

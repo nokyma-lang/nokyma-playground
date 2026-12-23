@@ -28,7 +28,6 @@ use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -84,27 +83,6 @@ pub fn ensure_os_isolation_supported() -> io::Result<()> {
             "OS-level sandbox isolation requires Linux x86_64 (fail-closed)",
         ))
     }
-}
-
-/// Returns true if `nsjail` is installed on the host/container PATH.
-pub fn nsjail_available() -> bool {
-    Command::new("nsjail")
-        .arg("--help")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
-}
-
-/// Returns the path to `sandbox/nsjail.cfg` if present.
-pub fn nsjail_config_path() -> Option<&'static Path> {
-    for cand in ["sandbox/nsjail.cfg", "/etc/nokyma/nsjail.cfg"] {
-        let p = Path::new(cand);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
 }
 
 // ============================================================================
@@ -189,7 +167,11 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "linux")]
-unsafe fn clamp_and_set_rlimit(resource: i32, desired_cur: u64, desired_max: u64) -> io::Result<()> {
+unsafe fn clamp_and_set_rlimit(
+    resource: i32,
+    desired_cur: u64,
+    desired_max: u64,
+) -> io::Result<()> {
     let mut current = RLimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -774,12 +756,8 @@ unsafe fn apply_landlock_confinement(
     };
 
     // 1. Job scratch directory: read/write regular files ONLY — NO EXECUTE, NO SOCK/FIFO/SYM.
-    let work_access = FS_READ_FILE
-        | FS_READ_DIR
-        | FS_WRITE_FILE
-        | FS_MAKE_REG
-        | FS_REMOVE_FILE
-        | FS_TRUNCATE;
+    let work_access =
+        FS_READ_FILE | FS_READ_DIR | FS_WRITE_FILE | FS_MAKE_REG | FS_REMOVE_FILE | FS_TRUNCATE;
     if let Err(e) = add_path_rule(workdir_c.as_ptr(), work_access) {
         unsafe {
             close(ruleset_fd);
@@ -807,9 +785,9 @@ unsafe fn apply_landlock_confinement(
 
     // 4. Minimal pseudo-devices
     for dev in [
-        b"/dev/null\0".as_ptr() as *const i8,
-        b"/dev/zero\0".as_ptr() as *const i8,
-        b"/dev/urandom\0".as_ptr() as *const i8,
+        c"/dev/null".as_ptr(),
+        c"/dev/zero".as_ptr(),
+        c"/dev/urandom".as_ptr(),
     ] {
         let _ = add_path_rule(dev, FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE);
     }
@@ -888,7 +866,9 @@ impl CgroupJobGuard {
     }
 
     fn can_create_subcgroup(dir: &Path) -> bool {
-        let probe = dir.join(format!(".nokyma_probe_{}", std::process::id()));
+        static PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let probe = dir.join(format!(".nokyma_probe_{}_{}", std::process::id(), seq));
         if fs::create_dir(&probe).is_ok() {
             let _ = fs::remove_dir(&probe);
             true
@@ -928,11 +908,7 @@ unsafe fn write_proc_file(path: *const i8, data: &[u8]) -> Result<(), i32> {
     unsafe {
         close(fd);
     }
-    if let Some(e) = err {
-        Err(e)
-    } else {
-        Ok(())
-    }
+    if let Some(e) = err { Err(e) } else { Ok(()) }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -940,7 +916,13 @@ unsafe fn report_child_err_and_exit(status_fd: i32, stage: u8, errno: i32) -> ! 
     let mut msg = [0u8; 5];
     msg[0] = stage;
     msg[1..5].copy_from_slice(&errno.to_le_bytes());
-    let _ = unsafe { write(status_fd, msg.as_ptr() as *const std::ffi::c_void, msg.len()) };
+    let _ = unsafe {
+        write(
+            status_fd,
+            msg.as_ptr() as *const std::ffi::c_void,
+            msg.len(),
+        )
+    };
     unsafe { _exit(126) }
 }
 
@@ -948,7 +930,8 @@ fn resolve_executable(bin: &Path) -> io::Result<PathBuf> {
     if bin.components().count() > 1 || bin.is_absolute() {
         return fs::canonicalize(bin);
     }
-    let path_var = std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+    let path_var =
+        std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
     for dir in std::env::split_paths(&path_var) {
         let cand = dir.join(bin);
         if cand.is_file() {
@@ -1055,7 +1038,7 @@ impl PivotRootPlan {
         if unsafe {
             mount(
                 std::ptr::null(),
-                b"/\0".as_ptr() as *const i8,
+                c"/".as_ptr(),
                 std::ptr::null(),
                 MS_REC | MS_PRIVATE,
                 std::ptr::null(),
@@ -1068,11 +1051,11 @@ impl PivotRootPlan {
         // Mount minimal tmpfs as new root
         if unsafe {
             mount(
-                b"tmpfs\0".as_ptr() as *const i8,
+                c"tmpfs".as_ptr(),
                 self.newroot_c.as_ptr(),
-                b"tmpfs\0".as_ptr() as *const i8,
+                c"tmpfs".as_ptr(),
                 MS_NOSUID | MS_NODEV,
-                b"size=16m\0".as_ptr() as *const i8,
+                c"size=16m".as_ptr(),
             )
         } != 0
         {
@@ -1122,7 +1105,15 @@ impl PivotRootPlan {
             if unsafe { mkdir(dst, 0o755) } != 0 {
                 return Err(err());
             }
-            if unsafe { mount(src, dst, std::ptr::null(), MS_BIND | MS_REC, std::ptr::null()) } != 0
+            if unsafe {
+                mount(
+                    src,
+                    dst,
+                    std::ptr::null(),
+                    MS_BIND | MS_REC,
+                    std::ptr::null(),
+                )
+            } != 0
             {
                 return Err(err());
             }
@@ -1139,50 +1130,35 @@ impl PivotRootPlan {
         };
 
         if self.has_usr_lib {
-            bind_ro(b"/usr/lib\0".as_ptr() as *const i8, self.usr_lib_dst_c.as_ptr())?;
+            bind_ro(c"/usr/lib".as_ptr(), self.usr_lib_dst_c.as_ptr())?;
         }
         if self.has_usr_lib64 {
-            bind_ro(
-                b"/usr/lib64\0".as_ptr() as *const i8,
-                self.usr_lib64_dst_c.as_ptr(),
-            )?;
+            bind_ro(c"/usr/lib64".as_ptr(), self.usr_lib64_dst_c.as_ptr())?;
         }
         if self.has_lib {
             if self.lib_is_symlink {
-                if unsafe {
-                    symlink(b"usr/lib\0".as_ptr() as *const i8, self.lib_dst_c.as_ptr())
-                } != 0
-                {
+                if unsafe { symlink(c"usr/lib".as_ptr(), self.lib_dst_c.as_ptr()) } != 0 {
                     return Err(err());
                 }
             } else {
-                bind_ro(b"/lib\0".as_ptr() as *const i8, self.lib_dst_c.as_ptr())?;
+                bind_ro(c"/lib".as_ptr(), self.lib_dst_c.as_ptr())?;
             }
         }
         if self.has_lib64 {
             if self.lib64_is_symlink {
-                if unsafe {
-                    symlink(
-                        b"usr/lib64\0".as_ptr() as *const i8,
-                        self.lib64_dst_c.as_ptr(),
-                    )
-                } != 0
-                {
+                if unsafe { symlink(c"usr/lib64".as_ptr(), self.lib64_dst_c.as_ptr()) } != 0 {
                     return Err(err());
                 }
             } else {
-                bind_ro(b"/lib64\0".as_ptr() as *const i8, self.lib64_dst_c.as_ptr())?;
+                bind_ro(c"/lib64".as_ptr(), self.lib64_dst_c.as_ptr())?;
             }
         }
 
         // Bind-mount minimal /dev/{null,zero,urandom}
         for (src, dst) in [
-            (b"/dev/null\0".as_ptr() as *const i8, self.dev_null_dst_c.as_ptr()),
-            (b"/dev/zero\0".as_ptr() as *const i8, self.dev_zero_dst_c.as_ptr()),
-            (
-                b"/dev/urandom\0".as_ptr() as *const i8,
-                self.dev_urandom_dst_c.as_ptr(),
-            ),
+            (c"/dev/null".as_ptr(), self.dev_null_dst_c.as_ptr()),
+            (c"/dev/zero".as_ptr(), self.dev_zero_dst_c.as_ptr()),
+            (c"/dev/urandom".as_ptr(), self.dev_urandom_dst_c.as_ptr()),
         ] {
             let fd = unsafe { open(dst, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644) };
             if fd >= 0 {
@@ -1204,18 +1180,18 @@ impl PivotRootPlan {
         {
             return Err(err());
         }
-        if unsafe { chdir(b"/work\0".as_ptr() as *const i8) } != 0 {
+        if unsafe { chdir(c"/work".as_ptr()) } != 0 {
             return Err(err());
         }
-        if unsafe { umount2(b"/old_root\0".as_ptr() as *const i8, MNT_DETACH) } != 0 {
+        if unsafe { umount2(c"/old_root".as_ptr(), MNT_DETACH) } != 0 {
             return Err(err());
         }
-        let _ = unsafe { rmdir(b"/old_root\0".as_ptr() as *const i8) };
+        let _ = unsafe { rmdir(c"/old_root".as_ptr()) };
         // Lock root `/` read-only
         let _ = unsafe {
             mount(
                 std::ptr::null(),
-                b"/\0".as_ptr() as *const i8,
+                c"/".as_ptr(),
                 std::ptr::null(),
                 MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
                 std::ptr::null(),
@@ -1251,20 +1227,16 @@ fn userns_pivot_root_supported() -> bool {
                 if unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0 {
                     _exit(1);
                 }
-                let _ = write_proc_file(b"/proc/self/setgroups\0".as_ptr() as *const i8, b"deny");
-                if write_proc_file(b"/proc/self/uid_map\0".as_ptr() as *const i8, uid_map.as_bytes())
-                    .is_err()
-                {
+                let _ = write_proc_file(c"/proc/self/setgroups".as_ptr(), b"deny");
+                if write_proc_file(c"/proc/self/uid_map".as_ptr(), uid_map.as_bytes()).is_err() {
                     _exit(2);
                 }
-                if write_proc_file(b"/proc/self/gid_map\0".as_ptr() as *const i8, gid_map.as_bytes())
-                    .is_err()
-                {
+                if write_proc_file(c"/proc/self/gid_map".as_ptr(), gid_map.as_bytes()).is_err() {
                     _exit(3);
                 }
                 if mount(
                     std::ptr::null(),
-                    b"/\0".as_ptr() as *const i8,
+                    c"/".as_ptr(),
                     std::ptr::null(),
                     MS_REC | MS_PRIVATE,
                     std::ptr::null(),
@@ -1299,8 +1271,13 @@ pub fn run_isolated_command(
 
     let resolved_bin = resolve_executable(bin)
         .map_err(|e| format!("failed to resolve '{}': {}", bin.display(), e))?;
-    let canonical_workdir = fs::canonicalize(workdir)
-        .map_err(|e| format!("failed to canonicalize workdir '{}': {}", workdir.display(), e))?;
+    let canonical_workdir = fs::canonicalize(workdir).map_err(|e| {
+        format!(
+            "failed to canonicalize workdir '{}': {}",
+            workdir.display(),
+            e
+        )
+    })?;
 
     let bin_c = CString::new(resolved_bin.as_os_str().as_bytes())
         .map_err(|_| "NUL byte in binary path".to_string())?;
@@ -1359,10 +1336,10 @@ pub fn run_isolated_command(
     // Pre-build Landlock library dir list before fork
     let mut ro_lib_dirs = Vec::new();
     for cand in ["/lib", "/lib64", "/usr/lib", "/usr/lib64"] {
-        if Path::new(cand).exists() {
-            if let Ok(cs) = CString::new(cand) {
-                ro_lib_dirs.push(cs);
-            }
+        if Path::new(cand).exists()
+            && let Ok(cs) = CString::new(cand)
+        {
+            ro_lib_dirs.push(cs);
         }
     }
     let work_pivoted_c = CString::new("/work").unwrap();
@@ -1371,8 +1348,7 @@ pub fn run_isolated_command(
     let root_stage_dir = if use_userns {
         let seq = JOB_SEQ.fetch_add(1, Ordering::Relaxed);
         let d = std::env::temp_dir().join(format!("nokyma_rootfs_{}_{}", std::process::id(), seq));
-        fs::create_dir(&d)
-            .map_err(|e| format!("failed to create rootfs staging dir: {}", e))?;
+        fs::create_dir(&d).map_err(|e| format!("failed to create rootfs staging dir: {}", e))?;
         Some(d)
     } else {
         None
@@ -1438,7 +1414,7 @@ pub fn run_isolated_command(
             setpgid(0, 0);
 
             // Wire stdin -> /dev/null, stdout -> out_pipe[1], stderr -> err_pipe[1]
-            let devnull = open(b"/dev/null\0".as_ptr() as *const i8, 0, 0);
+            let devnull = open(c"/dev/null".as_ptr(), 0, 0);
             if devnull >= 0 {
                 let _ = dup2(devnull, 0);
                 if devnull > 2 {
@@ -1501,35 +1477,26 @@ pub fn run_isolated_command(
                     if use_userns
                         && unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) == 0
                     {
-                        let _ = write_proc_file(
-                            b"/proc/self/setgroups\0".as_ptr() as *const i8,
-                            b"deny",
-                        );
-                        let uid_ok = write_proc_file(
-                            b"/proc/self/uid_map\0".as_ptr() as *const i8,
-                            uid_map_str.as_bytes(),
-                        )
-                        .is_ok();
-                        let gid_ok = write_proc_file(
-                            b"/proc/self/gid_map\0".as_ptr() as *const i8,
-                            gid_map_str.as_bytes(),
-                        )
-                        .is_ok();
-                        if uid_ok && gid_ok {
-                            if let Some(ref plan) = pivot_plan {
-                                if plan.enter_minimal_rootfs(&workdir_c).is_ok() {
-                                    pivoted = true;
-                                    in_pid_ns = true;
-                                }
-                            }
+                        let _ = write_proc_file(c"/proc/self/setgroups".as_ptr(), b"deny");
+                        let uid_ok =
+                            write_proc_file(c"/proc/self/uid_map".as_ptr(), uid_map_str.as_bytes())
+                                .is_ok();
+                        let gid_ok =
+                            write_proc_file(c"/proc/self/gid_map".as_ptr(), gid_map_str.as_bytes())
+                                .is_ok();
+                        if uid_ok
+                            && gid_ok
+                            && let Some(ref plan) = pivot_plan
+                            && plan.enter_minimal_rootfs(&workdir_c).is_ok()
+                        {
+                            pivoted = true;
+                            in_pid_ns = true;
                         }
                     }
 
-                    if !pivoted {
-                        if chdir(workdir_c.as_ptr()) != 0 {
-                            let e = io::Error::last_os_error().raw_os_error().unwrap_or(1);
-                            report_child_err_and_exit(st_fd, 1, e);
-                        }
+                    if !pivoted && chdir(workdir_c.as_ptr()) != 0 {
+                        let e = io::Error::last_os_error().raw_os_error().unwrap_or(1);
+                        report_child_err_and_exit(st_fd, 1, e);
                     }
 
                     // 3. If we entered CLONE_NEWPID, fork once so the untrusted job becomes PID 1
@@ -1565,8 +1532,8 @@ pub fn run_isolated_command(
                     } else {
                         apply_landlock_confinement(&workdir_c, exec_fd, &ro_lib_dirs)
                     };
-                    if !pivoted && ll_res.is_err() {
-                        report_child_err_and_exit(st_fd, 5, ll_res.unwrap_err());
+                    if !pivoted && let Err(code) = ll_res {
+                        report_child_err_and_exit(st_fd, 5, code);
                     }
 
                     // 5. Fail-closed kernel rlimits (RLIMIT_NOFILE=64 < EXEC_FD=250).
@@ -1585,7 +1552,7 @@ pub fn run_isolated_command(
                     syscall(
                         SYS_EXECVEAT,
                         EXEC_FD as usize,
-                        b"\0".as_ptr() as usize,
+                        c"".as_ptr() as usize,
                         argv_ptrs.as_ptr() as usize,
                         env_ptrs.as_ptr() as usize,
                         AT_EMPTY_PATH,
@@ -1727,13 +1694,11 @@ pub fn run_isolated_command(
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod redteam_tests {
     use super::*;
+    use std::process::Command;
 
     fn compile_and_run_isolated(name: &str, c_code: &str) -> (bool, String) {
-        let dir = std::env::temp_dir().join(format!(
-            "nokyma_redteam_{}_{}",
-            name,
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("nokyma_redteam_{}_{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let c_path = dir.join("probe.c");

@@ -82,7 +82,6 @@
 
   function currentAuthHeader(overrideToken) {
     if (overrideToken !== undefined) return overrideToken;
-    if (tokenMode.value === "server") return "__server__";
     if (tokenMode.value === "custom") return customToken.value;
     return "";
   }
@@ -143,9 +142,9 @@
   }
 
   async function refreshStats() {
-    if (!state.statsSupported) return;
+    if (!state.statsSupported || state.readOnlyProxy) return;
     const res = await petshopFetch("GET", "/admin/stats", undefined, { silent: true });
-    if (res.status === 404) {
+    if (res.status === 404 || res.status === 403) {
       state.statsSupported = false;
       return;
     }
@@ -308,7 +307,7 @@
 
     const scenarios = [
       {
-        name: "1. Health Check (GET /health)",
+        name: "1. Health Check (GET /health -> 200)",
         feature: "Zero-overhead public liveness endpoint via typed http_json(HealthStatus).",
         run: async () => {
           const r = await petshopFetch("GET", "/health", undefined, { silent: true });
@@ -316,92 +315,59 @@
         },
       },
       {
-        name: "2. Create Valid Pet (POST /pets -> 201)",
-        feature: "Single-pass JsonDoc parsing + atomic PostgreSQL + Outbox write inside unique PgTx.",
+        name: "2. Public CQRS Catalog Read (GET /pets -> 200)",
+        feature: "Reads projected documents directly from MongoDB pets_view (BSON OP_MSG).",
         run: async () => {
-          const r = await petshopFetch("POST", "/pets", { id: petId, name: "Kira", category: "dog", price: 145.5, status: "available" }, { token: "__server__", silent: true });
-          return { ok: r.status === 201 && r.json && r.json.id === petId, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
+          const r = await petshopFetch("GET", "/pets", undefined, { silent: true });
+          return { ok: r.status === 200 && Array.isArray(r.json), detail: `HTTP ${r.status} (${Array.isArray(r.json) ? r.json.length : 0} items)`, ms: r.elapsedUs / 1000 };
         },
       },
       {
-        name: "3. CQRS Read-After-Write Convergence (GET /pets/:id)",
-        feature: "Transactional Outbox relay projects PET_UPSERTED into MongoDB pets_view (BSON OP_MSG).",
+        name: "3. Missing Pet Lookup (GET /pets/:id -> 404)",
+        feature: "Returns localized i18n JSON error without exceptions.",
         run: async () => {
-          const t0 = performance.now();
-          let last = null;
-          for (let i = 0; i < 6; i++) {
-            last = await petshopFetch("GET", `/pets/${petId}`, undefined, { silent: true });
-            if (last.status === 200) break;
-            await new Promise((r) => setTimeout(r, 120));
-          }
-          return { ok: last && last.status === 200 && last.json && last.json.name === "Kira", detail: `HTTP ${last?.status} converged in ${(performance.now() - t0).toFixed(1)} ms`, ms: performance.now() - t0 };
-        },
-      },
-      {
-        name: "4. Update Pet & CQRS Sync (PUT /pets/:id -> 200)",
-        feature: "pg_tx_query_doc zero-reparse existence check + updated MongoDB CQRS projection.",
-        run: async () => {
-          const u = await petshopFetch("PUT", `/pets/${petId}`, { name: "Kira", category: "dog", price: 199.0, status: "reserved" }, { token: "__server__", silent: true });
-          const g = await petshopFetch("GET", `/pets/${petId}`, undefined, { silent: true });
-          return { ok: u.status === 200 && g.status === 200 && Number(g.json?.price) === 199, detail: `PUT ${u.status}, GET price=${g.json?.price}`, ms: (u.elapsedUs + g.elapsedUs) / 1000 };
-        },
-      },
-      {
-        name: "5. Unauthorized Write Blocked (401)",
-        feature: "Constant-time secret comparison (constant_time_eq) prevents timing attacks.",
-        run: async () => {
-          const r = await petshopFetch("POST", "/pets", { id: badId, name: "X", category: "cat", price: 10 }, { token: "", silent: true });
-          return { ok: r.status === 401 && r.json?.error === "unauthorized_token", detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
-        },
-      },
-      {
-        name: "6. Malformed JSON Rejected (400)",
-        feature: "Boundary RFC 8259 json_parse() returns ADT JsonParseResult::JsonInvalid without exceptions.",
-        run: async () => {
-          const r = await petshopFetch("POST", "/pets", undefined, { token: "__server__", rawBody: "{broken_json", silent: true });
-          return { ok: r.status === 400 && r.json?.error === "invalid_json", detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
-        },
-      },
-      {
-        name: "7. Missing Required Fields (400)",
-        feature: "jdoc_has_all(doc, [\"name\",\"category\",\"price\"]) validates in O(log K) without re-parsing.",
-        run: async () => {
-          const r = await petshopFetch("POST", "/pets", { id: badId, name: "OnlyName" }, { token: "__server__", silent: true });
-          return { ok: r.status === 400 && r.json?.error === "missing_required_fields", detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
-        },
-      },
-      {
-        name: "8. Negative Price -> Perceus Automatic ROLLBACK (400 + 404)",
-        feature: "Early return drops linear unique PgTx; Perceus Drop automatically issues SQL ROLLBACK so nothing is persisted.",
-        run: async () => {
-          const r = await petshopFetch("POST", "/pets", { id: badId, name: "Ghost", category: "cat", price: -50.0 }, { token: "__server__", silent: true });
-          const g = await petshopFetch("GET", `/pets/${badId}`, undefined, { silent: true });
-          return { ok: r.status === 400 && g.status === 404, detail: `POST ${r.status} (${r.json?.error}), GET ${g.status} (rolled back!)`, ms: (r.elapsedUs + g.elapsedUs) / 1000 };
-        },
-      },
-      {
-        name: "9. Update Non-Existent Pet (404)",
-        feature: "pg_tx_query_doc returns empty JsonDoc and exits early with automatic rollback.",
-        run: async () => {
-          const r = await petshopFetch("PUT", `/pets/${badId}`, { name: "N", category: "c", price: 10 }, { token: "__server__", silent: true });
+          const r = await petshopFetch("GET", `/pets/${badId}`, undefined, { silent: true });
           return { ok: r.status === 404, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
         },
       },
       {
-        name: "10. Delete Pet & CQRS Eviction (DELETE 200 -> GET 404)",
-        feature: "Atomic DELETE + PET_DELETED outbox event evicts document from MongoDB pets_view.",
+        name: "4. Read-Only Proxy Blocks POST /pets (403)",
+        feature: "Gate B read-only allowlist refuses mutating HTTP methods on the public Playground.",
         run: async () => {
-          const d = await petshopFetch("DELETE", `/pets/${petId}`, undefined, { token: "__server__", silent: true });
-          const g = await petshopFetch("GET", `/pets/${petId}`, undefined, { silent: true });
-          return { ok: d.status === 200 && g.status === 404, detail: `DELETE ${d.status}, GET ${g.status}`, ms: (d.elapsedUs + g.elapsedUs) / 1000 };
+          const r = await petshopFetch("POST", "/pets", { id: petId, name: "Blocked", category: "cat", price_cents: 1000 }, { token: "", silent: true });
+          return { ok: r.status === 403, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
         },
       },
       {
-        name: "11. Unknown Route Handling (404)",
-        feature: "Explicit exhaustive route fallback returns typed ApiError struct.",
+        name: "5. Read-Only Proxy Blocks DELETE /pets/:id (403)",
+        feature: "Destructive routes are never exposed through the public read-only proxy.",
+        run: async () => {
+          const r = await petshopFetch("DELETE", `/pets/${petId}`, undefined, { token: "", silent: true });
+          return { ok: r.status === 403, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
+        },
+      },
+      {
+        name: "6. Server Token Injection Rejected (403)",
+        feature: "Legacy X-Nokyma-Token: __server__ substitution is strictly removed (fail-closed).",
+        run: async () => {
+          const r = await petshopFetch("GET", "/pets", undefined, { token: "__server__", silent: true });
+          return { ok: r.status === 403 && r.json?.error === "server_token_injection_removed", detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
+        },
+      },
+      {
+        name: "7. Admin Stats Blocked on Public Proxy (403)",
+        feature: "Privileged /admin/stats is only accessible locally in full-stack nokyma-examples.",
+        run: async () => {
+          const r = await petshopFetch("GET", "/admin/stats", undefined, { token: "", silent: true });
+          return { ok: r.status === 403, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
+        },
+      },
+      {
+        name: "8. Unknown Route Blocked by Allowlist (403/404)",
+        feature: "Strict route allowlist blocks arbitrary upstream path traversal/probing.",
         run: async () => {
           const r = await petshopFetch("GET", "/does-not-exist", undefined, { silent: true });
-          return { ok: r.status === 404 && r.json?.error === "route_not_found", detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
+          return { ok: r.status === 403 || r.status === 404, detail: `HTTP ${r.status} ${r.text}`, ms: r.elapsedUs / 1000 };
         },
       },
     ];
@@ -654,6 +620,17 @@
       const dot = document.getElementById("petshop-dot");
       const statusText = document.getElementById("petshop-status-text");
       const up = Boolean(meta.petshop && meta.petshop.reachable);
+      state.readOnlyProxy = Boolean(meta.petshop && meta.petshop.read_only_proxy);
+      if (state.readOnlyProxy) {
+        state.statsSupported = false;
+        ["btn-create-pet", "btn-update-pet", "btn-flush-outbox"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.disabled = true;
+            el.title = "Disabled in public read-only Playground proxy. Use nokyma-examples docker compose for full CRUD.";
+          }
+        });
+      }
       dot.classList.toggle("ok", up);
       dot.classList.toggle("err", !up);
       statusText.textContent = up ? t("online") : t("offline");
