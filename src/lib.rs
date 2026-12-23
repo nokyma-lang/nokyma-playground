@@ -4,8 +4,7 @@
 //! - An embedded 8-language web UI (`PetShop Live`, `Scenario Runner`, `Language Lab`, `i18n Studio`).
 //! - A sandboxed subprocess API (`/api/lang/*`) for `nokymac` with capability audit, wall-clock
 //!   timeouts, and Native AOT vs Bytecode VM benchmarking.
-//! - A reverse proxy (`/api/petshop/*`) forwarding `Accept-Language` and optional server-side
-//!   `X-Nokyma-Token` substitution (`__server__`).
+//! - A read-only reverse proxy (`/api/petshop/*`) forwarding `Accept-Language` for public `GET` routes.
 
 pub mod assets;
 pub mod http;
@@ -16,8 +15,8 @@ pub mod sandbox;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -27,7 +26,6 @@ pub struct PlaygroundConfig {
     pub bind: String,
     pub nokymac_bin: PathBuf,
     pub petshop_url: String,
-    pub token_env: String,
     pub web_dir: Option<PathBuf>,
     pub timeout: Duration,
     pub max_concurrency: usize,
@@ -42,7 +40,6 @@ impl Default for PlaygroundConfig {
             ),
             petshop_url: std::env::var("PETSHOP_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
-            token_env: "PETSHOP_TOKEN".into(),
             web_dir: None,
             timeout: Duration::from_secs(5),
             max_concurrency: 32,
@@ -123,17 +120,17 @@ pub fn start(config: PlaygroundConfig) -> io::Result<PlaygroundHandle> {
             let Ok(mut stream) = incoming else {
                 continue;
             };
-            if let Ok(peer) = stream.peer_addr() {
-                if !limiter.allow(peer.ip()) {
-                    let _ = http::write_response(
-                        &mut stream,
-                        429,
-                        "application/json",
-                        &[],
-                        b"{\"ok\":false,\"error\":\"rate_limit_exceeded\"}",
-                    );
-                    continue;
-                }
+            if let Ok(peer) = stream.peer_addr()
+                && !limiter.allow(peer.ip())
+            {
+                let _ = http::write_response(
+                    &mut stream,
+                    429,
+                    "application/json",
+                    &[],
+                    b"{\"ok\":false,\"error\":\"rate_limit_exceeded\"}",
+                );
+                continue;
             }
             if active.load(Ordering::Relaxed) >= cfg.max_concurrency {
                 let _ = http::write_response(
@@ -175,16 +172,6 @@ fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
                 "application/json",
                 &[],
                 b"{\"ok\":false,\"error\":\"request_timeout\"}",
-            );
-            return;
-        }
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-            let _ = http::write_response(
-                stream,
-                501,
-                "application/json",
-                &[],
-                b"{\"ok\":false,\"error\":\"chunked_encoding_not_supported\"}",
             );
             return;
         }
@@ -319,11 +306,11 @@ fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
         return;
     }
 
-    if req.method == "GET" {
-        if let Some((ct, bytes)) = assets::load_static_asset(&req.path, cfg.web_dir.as_deref()) {
-            let _ = http::write_response(stream, 200, ct, &[], &bytes);
-            return;
-        }
+    if req.method == "GET"
+        && let Some((ct, bytes)) = assets::load_static_asset(&req.path, cfg.web_dir.as_deref())
+    {
+        let _ = http::write_response(stream, 200, ct, &[], &bytes);
+        return;
     }
 
     let _ = http::write_response(
@@ -342,10 +329,14 @@ mod tests {
 
     #[test]
     fn test_sandbox_capability_policy_fail_closed_and_path_traversal() {
-        let pure = json::parse(r#"{"capabilities_required":[],"capabilities_minted":["ClockCap"]}"#).unwrap();
+        let pure =
+            json::parse(r#"{"capabilities_required":[],"capabilities_minted":["ClockCap"]}"#)
+                .unwrap();
         assert!(sandbox::check_manifest_capabilities(&pure).is_ok());
 
-        let bad = json::parse(r#"{"capabilities_required":[],"capabilities_minted":["FsCap","NetCap"]}"#).unwrap();
+        let bad =
+            json::parse(r#"{"capabilities_required":[],"capabilities_minted":["FsCap","NetCap"]}"#)
+                .unwrap();
         let err = sandbox::check_manifest_capabilities(&bad).unwrap_err();
         assert_eq!(err, vec!["FsCap".to_string(), "NetCap".to_string()]);
 
@@ -367,7 +358,11 @@ mod tests {
             Duration::from_secs(2),
         );
         assert_eq!(native_resp.status, 403);
-        assert!(native_resp.body_json.contains("native_disabled_in_public_sandbox"));
+        assert!(
+            native_resp
+                .body_json
+                .contains("native_disabled_in_public_sandbox")
+        );
 
         assert!(assets::load_static_asset("/../Cargo.toml", None).is_none());
         assert!(assets::load_static_asset("/", None).is_some());
@@ -416,7 +411,11 @@ mod tests {
             b"GET /api/petshop/pets HTTP/1.1\r\nHost: localhost\r\nX-Nokyma-Token: __server__\r\nConnection: close\r\n\r\n",
         );
         assert!(out2.contains("403 Forbidden"), "got: {}", out2);
-        assert!(out2.contains("server_token_injection_removed"), "got: {}", out2);
+        assert!(
+            out2.contains("server_token_injection_removed"),
+            "got: {}",
+            out2
+        );
 
         // 3. Disallowed routes (DELETE, POST, /admin/stats, /__shutdown) rejected with 403
         for req in [
@@ -434,7 +433,11 @@ mod tests {
         let out_smuggle = send_raw(
             b"POST /api/lang/check HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\nConnection: close\r\n\r\n0\r\n\r\n",
         );
-        assert!(out_smuggle.contains("400 Bad Request"), "got: {}", out_smuggle);
+        assert!(
+            out_smuggle.contains("400 Bad Request"),
+            "got: {}",
+            out_smuggle
+        );
 
         // 5. Allowed read-only route (GET /api/petshop/pets) proxies cleanly without token injection
         let out_ok = send_raw(

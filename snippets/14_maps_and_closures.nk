@@ -1,0 +1,17 @@
+// title: Ordered Maps & Closures
+// description: Native ordered Map[String, Int] combined with typed lambda closures and list_filter / list_map.
+import "std/collections.nk"
+
+fn main() -> String {
+    let prices = map_new()
+        |> map_set("coffee", 450)
+        |> map_set("tea", 320)
+        |> map_set("cake", 680)
+    let nums = [1, 2, 3, 4, 5, 6]
+    let evens = list_filter(nums, (n: Int) => n % 2 == 0)
+    let doubled = list_map(evens, (n: Int) => n * 2)
+    let sum = doubled[0] + doubled[1] + doubled[2]
+    let out = "coffee=" + to_string(map_get_or(prices, "coffee", 0)) + ", doubled_even_sum=" + to_string(sum)
+    print(out)
+    return out
+}

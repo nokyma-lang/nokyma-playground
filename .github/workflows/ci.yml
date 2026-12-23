@@ -1,4 +1,4 @@
-name: CI — Build & Test Playground
+name: CI
 
 on:
   push:
@@ -7,24 +7,57 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+env:
+  NOKYMA_VERSION: "v1.1.2"
+
 jobs:
   build-and-test:
-    name: Build, Test & Rustdoc (0 external deps)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v7.0.1
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-      - name: Cache Cargo build
+      - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run unit tests & doc checks
+      - name: Check formatting & Clippy
         run: |
-          cargo test
-          RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
 
-      - name: Verify release build
+      - name: Run unit, red-team & guardrail tests
+        run: cargo test
+
+      - name: Verify rustdoc builds cleanly
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+
+      - name: Build release binary
         run: cargo build --release
+
+      - name: Verify all Playground snippets with pinned nokymac
+        run: |
+          ARCHIVE="nokymac-${NOKYMA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          BASE_URL="https://github.com/nokyma-lang/nokyma/releases/download/${NOKYMA_VERSION}"
+          curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+          curl -fsSL "${BASE_URL}/${ARCHIVE}.sha256" -o "/tmp/${ARCHIVE}.sha256"
+          (cd /tmp && sha256sum -c "${ARCHIVE}.sha256")
+          mkdir -p /tmp/nokyma-pkg
+          tar -xzf "/tmp/${ARCHIVE}" -C /tmp/nokyma-pkg
+          sudo install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac
+          for f in snippets/*.nk; do
+            case "$f" in
+              *contract_violation*|*use_after_move*|*non_exhaustive_match*|*capability_denied*)
+                echo "Skipping intentional error demo: $f"
+                ;;
+              *)
+                echo "Checking & running snippet: $f"
+                nokymac check "$f"
+                nokymac run "$f" >/dev/null
+                ;;
+            esac
+          done

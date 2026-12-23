@@ -84,9 +84,8 @@
             <h2 data-i18n="petFormTitle">Create / Update Pet</h2>
             <div class="inline-controls">
               <select id="token-mode" class="select-control select-sm" aria-label="Auth token mode">
-                <option value="server" data-i18n="tokServer">Server token</option>
+                <option value="none" data-i18n="tokNone" selected>No token (public read-only)</option>
                 <option value="custom" data-i18n="tokCustom">Custom token</option>
-                <option value="none" data-i18n="tokNone">No token (401 demo)</option>
               </select>
               <input id="custom-token" class="input-control input-sm hidden" type="text" placeholder="X-Nokyma-Token" />
             </div>
