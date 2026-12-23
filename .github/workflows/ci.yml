@@ -1,4 +1,4 @@
-name: CI
+name: CI — Build, Test & Multi-architecture Docker
 
 on:
   push:
@@ -12,7 +12,18 @@ env:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    name: Rust & Docker (linux/${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            rust_target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - arch: arm64
+            rust_target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -36,12 +47,13 @@ jobs:
       - name: Verify rustdoc builds cleanly
         run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 
-      - name: Build release binary
+      - name: Verify native release build
         run: cargo build --release
 
-      - name: Verify all Playground snippets with pinned nokymac
+      - name: Resolve architecture-specific nokymac release checksum
+        id: nokymac
         run: |
-          ARCHIVE="nokymac-${NOKYMA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          ARCHIVE="nokymac-${NOKYMA_VERSION}-${{ matrix.rust_target }}.tar.gz"
           BASE_URL="https://github.com/nokyma-lang/nokyma/releases/download/${NOKYMA_VERSION}"
           curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
           curl -fsSL "${BASE_URL}/${ARCHIVE}.sha256" -o "/tmp/${ARCHIVE}.sha256"
@@ -49,6 +61,12 @@ jobs:
           mkdir -p /tmp/nokyma-pkg
           tar -xzf "/tmp/${ARCHIVE}" -C /tmp/nokyma-pkg
           sudo install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac
+          SHA="$(awk 'NR == 1 {print $1}' "/tmp/${ARCHIVE}.sha256")"
+          test -n "$SHA"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Verify all Playground snippets with pinned nokymac
+        run: |
           for f in snippets/*.nk; do
             case "$f" in
               *contract_violation*|*use_after_move*|*non_exhaustive_match*|*capability_denied*)
@@ -61,3 +79,12 @@ jobs:
                 ;;
             esac
           done
+
+      - name: Build and smoke-test target-native Docker image
+        run: |
+          docker build \
+            --platform linux/${{ matrix.arch }} \
+            --build-arg NOKYMA_SHA256_AMD64="${{ matrix.arch == 'amd64' && steps.nokymac.outputs.sha256 || '' }}" \
+            --build-arg NOKYMA_SHA256_ARM64="${{ matrix.arch == 'arm64' && steps.nokymac.outputs.sha256 || '' }}" \
+            -t nokyma-playground-ci .
+          docker run --rm --platform linux/${{ matrix.arch }} nokyma-playground-ci --help

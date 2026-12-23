@@ -22,7 +22,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn compile_c_probe(dir: &std::path::Path, name: &str, c_src: &str) -> PathBuf {
     let c_path = dir.join(format!("{}.c", name));
     let bin_path = dir.join(name);
@@ -40,7 +43,10 @@ fn compile_c_probe(dir: &std::path::Path, name: &str, c_src: &str) -> PathBuf {
     bin_path
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_aot_cannot_open_socket_or_reach_internal_listener() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind internal listener");
@@ -108,7 +114,10 @@ int main(void) {{
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_vm_run_action_enforces_same_os_isolation_as_aot() {
     // End-to-end test through `sandbox::handle_lang_action(..., "run", ...)` using a compiled
@@ -182,7 +191,10 @@ int main(int argc, char **argv) {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_cannot_execve_execveat_or_fork_bomb() {
     let dir = std::env::temp_dir().join(format!("nokyma_p23_exec_{}", std::process::id()));
@@ -252,7 +264,10 @@ int main(void) {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_cannot_read_host_secrets_or_write_outside_scratch_dir() {
     let dir = std::env::temp_dir().join(format!("nokyma_p23_fs_{}", std::process::id()));
