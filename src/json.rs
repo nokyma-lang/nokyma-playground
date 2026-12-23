@@ -64,7 +64,10 @@ pub fn escape_str(s: &str) -> String {
 
 /// Parses a UTF-8 JSON document.
 pub fn parse(raw: &str) -> Result<Json, String> {
-    let mut p = Parser { s: raw.as_bytes(), i: 0 };
+    let mut p = Parser {
+        s: raw.as_bytes(),
+        i: 0,
+    };
     let v = p.parse_val()?;
     p.skip_ws();
     if p.i != p.s.len() {
@@ -117,7 +120,10 @@ impl<'a> Parser<'a> {
             self.i += 1;
         }
         while self.i < self.s.len()
-            && matches!(self.s[self.i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+            && matches!(
+                self.s[self.i],
+                b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'
+            )
         {
             self.i += 1;
         }
@@ -146,12 +152,30 @@ impl<'a> Parser<'a> {
                     return Err("unterminated escape".into());
                 }
                 match self.s[self.i] {
-                    b'"' => { out.push('"'); self.i += 1; }
-                    b'\\' => { out.push('\\'); self.i += 1; }
-                    b'/' => { out.push('/'); self.i += 1; }
-                    b'n' => { out.push('\n'); self.i += 1; }
-                    b'r' => { out.push('\r'); self.i += 1; }
-                    b't' => { out.push('\t'); self.i += 1; }
+                    b'"' => {
+                        out.push('"');
+                        self.i += 1;
+                    }
+                    b'\\' => {
+                        out.push('\\');
+                        self.i += 1;
+                    }
+                    b'/' => {
+                        out.push('/');
+                        self.i += 1;
+                    }
+                    b'n' => {
+                        out.push('\n');
+                        self.i += 1;
+                    }
+                    b'r' => {
+                        out.push('\r');
+                        self.i += 1;
+                    }
+                    b't' => {
+                        out.push('\t');
+                        self.i += 1;
+                    }
                     b'u' => {
                         if self.i + 4 >= self.s.len() {
                             return Err("truncated \\u escape".into());
@@ -164,7 +188,10 @@ impl<'a> Parser<'a> {
                         }
                         self.i += 5;
                     }
-                    other => { out.push(other as char); self.i += 1; }
+                    other => {
+                        out.push(other as char);
+                        self.i += 1;
+                    }
                 }
             } else {
                 let s = std::str::from_utf8(&self.s[self.i..]).map_err(|_| "utf8")?;

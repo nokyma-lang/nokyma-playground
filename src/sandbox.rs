@@ -58,13 +58,15 @@ pub fn native_execution_enabled() -> bool {
 
 /// Checks if a C compiler (`gcc` or `cc`) is available for Native AOT mode.
 pub fn native_compiler_available() -> bool {
-    Command::new("gcc")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    ["gcc", "cc"].iter().any(|bin| {
+        Command::new(bin)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    })
 }
 
 /// Evaluates the playground capability policy on a parsed `inspect --json` manifest (fail-closed).
@@ -107,7 +109,14 @@ fn run_with_timeout(
     lang: &str,
     timeout: Duration,
 ) -> Result<CmdResult, String> {
-    run_with_timeout_profile(bin, args, workdir, lang, timeout, IsolationProfile::CompilerTool)
+    run_with_timeout_profile(
+        bin,
+        args,
+        workdir,
+        lang,
+        timeout,
+        IsolationProfile::CompilerTool,
+    )
 }
 
 fn run_with_timeout_profile(
@@ -161,7 +170,7 @@ fn audit_capabilities(
             return Err(SandboxOutput {
                 status: 500,
                 body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-            })
+            });
         }
     };
     if insp.timed_out {
@@ -213,6 +222,14 @@ fn audit_capabilities(
     Ok(())
 }
 
+fn is_safe_cli_token(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.len() <= 32
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// Dispatches `/api/lang/<action>` safely in a sandboxed subprocess.
 pub fn handle_lang_action(
     nokymac: &Path,
@@ -223,14 +240,24 @@ pub fn handle_lang_action(
     explain_code: Option<&str>,
     timeout: Duration,
 ) -> SandboxOutput {
+    let lang = if is_safe_cli_token(lang) { lang } else { "en" };
     if action == "explain" {
+        if let Some(c) = explain_code
+            && !c.is_empty()
+            && !is_safe_cli_token(c)
+        {
+            return SandboxOutput {
+                status: 400,
+                body_json: "{\"ok\":false,\"error\":\"invalid_explain_code\"}".to_string(),
+            };
+        }
         let workdir = match fresh_temp_dir("exp") {
             Ok(d) => d,
             Err(e) => {
                 return SandboxOutput {
                     status: 500,
                     body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-                }
+                };
             }
         };
         let args: Vec<&str> = match explain_code {
@@ -275,7 +302,7 @@ pub fn handle_lang_action(
             return SandboxOutput {
                 status: 500,
                 body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-            }
+            };
         }
     };
     let src_file = workdir.join("playground.nk");
@@ -283,35 +310,39 @@ pub fn handle_lang_action(
         let _ = fs::remove_dir_all(&workdir);
         return SandboxOutput {
             status: 500,
-            body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e.to_string())),
+            body_json: format!(
+                "{{\"ok\":false,\"error\":{}}}",
+                json::escape_str(&e.to_string())
+            ),
         };
     }
 
+    let src_arg = src_file.to_string_lossy().into_owned();
     let out = match action {
         "check" => run_simple_json(
             nokymac,
-            &["--lang", lang, "check", "--json", src_file.to_str().unwrap()],
+            &["--lang", lang, "check", "--json", &src_arg],
             &workdir,
             lang,
             timeout,
         ),
         "inspect" => run_simple_json(
             nokymac,
-            &["--lang", lang, "inspect", "--json", src_file.to_str().unwrap()],
+            &["--lang", lang, "inspect", "--json", &src_arg],
             &workdir,
             lang,
             timeout,
         ),
         "disasm" => run_simple_text(
             nokymac,
-            &["--lang", lang, "disasm", src_file.to_str().unwrap()],
+            &["--lang", lang, "disasm", &src_arg],
             &workdir,
             lang,
             timeout,
         ),
         "emit-c" => run_simple_text(
             nokymac,
-            &["--lang", lang, "build", "--emit-c", src_file.to_str().unwrap()],
+            &["--lang", lang, "build", "--emit-c", &src_arg],
             &workdir,
             lang,
             timeout,
@@ -341,7 +372,7 @@ pub fn handle_lang_action(
                                 &steps_s,
                                 "--max-alloc",
                                 "2000000",
-                                src_file.to_str().unwrap(),
+                                &src_arg,
                             ],
                             &workdir,
                             lang,
@@ -420,7 +451,11 @@ fn run_simple_json_with_profile(
             let out_field = if !raw.is_empty() && json::parse(raw).is_ok() {
                 raw.to_string()
             } else {
-                let txt = if !raw.is_empty() { raw } else { r.stderr.trim() };
+                let txt = if !raw.is_empty() {
+                    raw
+                } else {
+                    r.stderr.trim()
+                };
                 json::escape_str(txt)
             };
             SandboxOutput {
@@ -451,7 +486,11 @@ fn run_simple_text(
             body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
         },
         Ok(r) => {
-            let text = if r.success { r.stdout } else { format!("{}{}", r.stdout, r.stderr) };
+            let text = if r.success {
+                r.stdout
+            } else {
+                format!("{}{}", r.stdout, r.stderr)
+            };
             SandboxOutput {
                 status: 200,
                 body_json: format!(
@@ -478,16 +517,12 @@ fn run_native_vs_vm(
     timeout: Duration,
 ) -> SandboxOutput {
     let bin_path = workdir.join("prog_native");
+    let bin_arg = bin_path.to_string_lossy().into_owned();
+    let src_arg = src_file.to_string_lossy().into_owned();
     let build = match run_with_timeout(
         nokymac,
         &[
-            "--lang",
-            lang,
-            "build",
-            "--native",
-            "-o",
-            bin_path.to_str().unwrap(),
-            src_file.to_str().unwrap(),
+            "--lang", lang, "build", "--native", "-o", &bin_arg, &src_arg,
         ],
         workdir,
         lang,
@@ -498,7 +533,7 @@ fn run_native_vs_vm(
             return SandboxOutput {
                 status: 500,
                 body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-            }
+            };
         }
     };
     if build.timed_out {
@@ -532,7 +567,7 @@ fn run_native_vs_vm(
             return SandboxOutput {
                 status: 500,
                 body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-            }
+            };
         }
     };
     if native_run.timed_out {
@@ -554,7 +589,7 @@ fn run_native_vs_vm(
             &steps_s,
             "--max-alloc",
             "2000000",
-            src_file.to_str().unwrap(),
+            &src_arg,
         ],
         workdir,
         lang,

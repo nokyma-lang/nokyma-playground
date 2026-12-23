@@ -1,6 +1,6 @@
 //! CLI entry point for `nokyma-playground`.
 
-use nokyma_playground::{start, PlaygroundConfig};
+use nokyma_playground::{PlaygroundConfig, start};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -11,40 +11,39 @@ fn main() {
 
     let mut i = 1;
     while i < args.len() {
-        match args[i].as_str() {
+        let flag = args[i].as_str();
+        match flag {
             "--bind" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    cfg.bind = v.clone();
-                }
+                cfg.bind = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("Missing value for {}", flag);
+                    std::process::exit(1);
+                });
             }
             "--nokymac" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    cfg.nokymac_bin = PathBuf::from(v);
-                }
+                cfg.nokymac_bin = PathBuf::from(args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("Missing value for {}", flag);
+                    std::process::exit(1);
+                }));
             }
             "--petshop" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    cfg.petshop_url = v.clone();
-                }
-            }
-            "--token-env" => {
-                i += 1;
-                if let Some(v) = args.get(i) {
-                    cfg.token_env = v.clone();
-                }
+                cfg.petshop_url = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("Missing value for {}", flag);
+                    std::process::exit(1);
+                });
             }
             "--web" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    cfg.web_dir = Some(PathBuf::from(v));
-                }
+                cfg.web_dir = Some(PathBuf::from(args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("Missing value for {}", flag);
+                    std::process::exit(1);
+                })));
             }
             "--help" | "-h" => {
                 println!(
-                    "Usage: nokyma-playground [--bind 127.0.0.1:8090] [--nokymac <path>] [--petshop http://127.0.0.1:8080] [--token-env PETSHOP_TOKEN] [--web <dir>]"
+                    "Usage: nokyma-playground [--bind 127.0.0.1:8090] [--nokymac <path>] [--petshop http://127.0.0.1:8080] [--web <dir>]"
                 );
                 return;
             }

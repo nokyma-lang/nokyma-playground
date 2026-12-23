@@ -28,14 +28,19 @@ use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::os::unix::ffi::OsStrExt;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::os::unix::io::FromRawFd;
 
 /// Isolation profile applied to a sandboxed child process.
@@ -65,7 +70,10 @@ pub struct IsolatedOutput {
 
 /// Reserved high FD used by the trusted launcher for `execveat(..., AT_EMPTY_PATH)`.
 /// Strictly greater than `RLIMIT_NOFILE` so it can never be reopened after `O_CLOEXEC`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 const EXEC_FD: i32 = 250;
 
 static JOB_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -73,42 +81,27 @@ static JOB_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Verifies that the current platform supports fail-closed OS-level sandbox isolation.
 /// Refuses untrusted execution on non-Linux or non-x86_64 platforms.
 pub fn ensure_os_isolation_supported() -> io::Result<()> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     {
         Ok(())
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )))]
     {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "OS-level sandbox isolation requires Linux x86_64 (fail-closed)",
+            "OS-level sandbox isolation requires Linux x86_64 or aarch64 (fail-closed)",
         ))
     }
 }
 
-/// Returns true if `nsjail` is installed on the host/container PATH.
-pub fn nsjail_available() -> bool {
-    Command::new("nsjail")
-        .arg("--help")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
-}
-
-/// Returns the path to `sandbox/nsjail.cfg` if present.
-pub fn nsjail_config_path() -> Option<&'static Path> {
-    for cand in ["sandbox/nsjail.cfg", "/etc/nokyma/nsjail.cfg"] {
-        let p = Path::new(cand);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
-}
-
 // ============================================================================
-// Linux x86_64 raw syscall bindings (0 external dependencies)
+// Linux x86_64 / aarch64 raw syscall bindings (0 external dependencies)
 // ============================================================================
 
 #[cfg(target_os = "linux")]
@@ -118,7 +111,10 @@ struct RLimit {
     rlim_max: u64,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct SockFilter {
@@ -128,20 +124,29 @@ struct SockFilter {
     k: u32,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[repr(C)]
 struct SockFprog {
     len: u16,
     filter: *const SockFilter,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[repr(C)]
 struct LandlockRulesetAttr {
     handled_access_fs: u64,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[repr(C, packed)]
 struct LandlockPathBeneathAttr {
     allowed_access: u64,
@@ -155,7 +160,10 @@ unsafe extern "C" {
     fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe extern "C" {
     fn syscall(num: i64, ...) -> i64;
     fn fork() -> i32;
@@ -164,7 +172,7 @@ unsafe extern "C" {
     fn pipe2(fds: *mut i32, flags: i32) -> i32;
     fn dup2(oldfd: i32, newfd: i32) -> i32;
     fn close(fd: i32) -> i32;
-    fn open(path: *const i8, flags: i32, ...) -> i32;
+    fn open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
     fn read(fd: i32, buf: *mut std::ffi::c_void, count: usize) -> isize;
     fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
@@ -172,24 +180,32 @@ unsafe extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
     fn unshare(flags: i32) -> i32;
     fn mount(
-        source: *const i8,
-        target: *const i8,
-        fstype: *const i8,
+        source: *const std::ffi::c_char,
+        target: *const std::ffi::c_char,
+        fstype: *const std::ffi::c_char,
         flags: u64,
-        data: *const i8,
+        data: *const std::ffi::c_char,
     ) -> i32;
-    fn umount2(target: *const i8, flags: i32) -> i32;
-    fn mkdir(path: *const i8, mode: u32) -> i32;
-    fn rmdir(path: *const i8) -> i32;
-    fn symlink(target: *const i8, linkpath: *const i8) -> i32;
-    fn chdir(path: *const i8) -> i32;
+    fn umount2(target: *const std::ffi::c_char, flags: i32) -> i32;
+    fn mkdir(path: *const std::ffi::c_char, mode: u32) -> i32;
+    fn rmdir(path: *const std::ffi::c_char) -> i32;
+    fn symlink(target: *const std::ffi::c_char, linkpath: *const std::ffi::c_char) -> i32;
+    fn chdir(path: *const std::ffi::c_char) -> i32;
     fn getuid() -> u32;
     fn getgid() -> u32;
-    fn execve(path: *const i8, argv: *const *const i8, envp: *const *const i8) -> i32;
+    fn execve(
+        path: *const std::ffi::c_char,
+        argv: *const *const std::ffi::c_char,
+        envp: *const *const std::ffi::c_char,
+    ) -> i32;
 }
 
 #[cfg(target_os = "linux")]
-unsafe fn clamp_and_set_rlimit(resource: i32, desired_cur: u64, desired_max: u64) -> io::Result<()> {
+unsafe fn clamp_and_set_rlimit(
+    resource: i32,
+    desired_cur: u64,
+    desired_max: u64,
+) -> io::Result<()> {
     let mut current = RLimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -261,7 +277,10 @@ pub unsafe fn apply_kernel_rlimits(_strict_untrusted: bool) -> io::Result<()> {
 ///
 /// # Safety
 /// Must be called in a forked child process before `exec`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Result<()> {
     const PR_SET_NO_NEW_PRIVS: i32 = 38;
     const PR_SET_SECCOMP: i32 = 22;
@@ -279,17 +298,24 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
     const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
     const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
     const EPERM: u32 = 1;
-    const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
+    #[cfg(target_arch = "x86_64")]
+    const AUDIT_ARCH_CURRENT: u32 = 0xc000_003e; // AUDIT_ARCH_X86_64
+    #[cfg(target_arch = "aarch64")]
+    const AUDIT_ARCH_CURRENT: u32 = 0xc000_00b7; // AUDIT_ARCH_AARCH64
+    #[cfg(target_arch = "x86_64")]
     const SYS_EXECVEAT: u32 = 322;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_EXECVEAT: u32 = 281;
     const AT_EMPTY_PATH: u32 = 0x1000;
 
-    // Strict x86_64 allowlist (default-deny EPERM) shared uniformly by BOTH VM (nokymac run)
+    // Strict allowlist (default-deny EPERM) shared uniformly by BOTH VM (nokymac run)
     // and AOT native ELF binaries.
     // Explicitly NOT allowed:
     // - Network: socket, connect, bind, listen, accept, accept4, sendto, recvfrom, socketpair
     // - Process/thread spawning: fork, vfork, clone, clone3
     // - Post-startup execution: execve (denied unconditionally when execveat_fd is Some)
     // - Privileged/escape: ptrace, mount, umount2, pivot_root, chroot, setuid, setgid, unshare, setns
+    #[cfg(target_arch = "x86_64")]
     const ALLOWED_BASE: &[u32] = &[
         0,   // read
         1,   // write
@@ -339,6 +365,56 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
         334, // rseq
     ];
 
+    // asm-generic/unistd.h syscall numbers for Linux aarch64
+    #[cfg(target_arch = "aarch64")]
+    const ALLOWED_BASE: &[u32] = &[
+        17,  // getcwd
+        48,  // faccessat
+        56,  // openat (confined by pivot_root mount-ns and/or Landlock LSM)
+        57,  // close
+        62,  // lseek
+        63,  // read
+        64,  // write
+        66,  // writev
+        67,  // pread64
+        73,  // ppoll (glibc/Rust stdlib stdio probe)
+        78,  // readlinkat
+        79,  // newfstatat
+        80,  // fstat
+        93,  // exit
+        94,  // exit_group
+        96,  // set_tid_address
+        98,  // futex
+        99,  // set_robust_list
+        101, // nanosleep
+        113, // clock_gettime
+        115, // clock_nanosleep
+        123, // sched_getaffinity
+        124, // sched_yield
+        132, // sigaltstack (Rust stack overflow guard)
+        134, // rt_sigaction
+        135, // rt_sigprocmask
+        139, // rt_sigreturn
+        169, // gettimeofday
+        172, // getpid
+        174, // getuid
+        175, // geteuid
+        176, // getgid
+        177, // getegid
+        178, // gettid
+        214, // brk
+        215, // munmap
+        216, // mremap
+        222, // mmap
+        226, // mprotect
+        233, // madvise
+        261, // prlimit64
+        278, // getrandom
+        291, // statx
+        293, // rseq
+        439, // faccessat2
+    ];
+
     let mut filter = [SockFilter {
         code: 0,
         jt: 0,
@@ -347,7 +423,7 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
     }; 96];
     let mut pos = 0usize;
 
-    // Verify architecture == AUDIT_ARCH_X86_64
+    // Verify architecture == AUDIT_ARCH_CURRENT
     filter[pos] = SockFilter {
         code: BPF_LD | BPF_W | BPF_ABS,
         jt: 0,
@@ -359,7 +435,7 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
         code: BPF_JMP | BPF_JEQ | BPF_K,
         jt: 1,
         jf: 0,
-        k: AUDIT_ARCH_X86_64,
+        k: AUDIT_ARCH_CURRENT,
     };
     pos += 1;
     filter[pos] = SockFilter {
@@ -517,7 +593,10 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
 
 /// Installs a network-denying seccomp filter for trusted compiler invocations (`CompilerTool`),
 /// allowing compiler sub-tools (`gcc`/`ld`) while blocking network egress at the kernel.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn apply_seccomp_compiler_tool_filter() -> io::Result<()> {
     const PR_SET_NO_NEW_PRIVS: i32 = 38;
     const PR_SET_SECCOMP: i32 = 22;
@@ -535,9 +614,13 @@ unsafe fn apply_seccomp_compiler_tool_filter() -> io::Result<()> {
     const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
     const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
     const EPERM: u32 = 1;
-    const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
+    #[cfg(target_arch = "x86_64")]
+    const AUDIT_ARCH_CURRENT: u32 = 0xc000_003e; // AUDIT_ARCH_X86_64
+    #[cfg(target_arch = "aarch64")]
+    const AUDIT_ARCH_CURRENT: u32 = 0xc000_00b7; // AUDIT_ARCH_AARCH64
 
     // Deny network & privilege escalation syscalls for compiler invocations
+    #[cfg(target_arch = "x86_64")]
     const DENIED: &[u32] = &[
         41,  // socket
         42,  // connect
@@ -551,6 +634,23 @@ unsafe fn apply_seccomp_compiler_tool_filter() -> io::Result<()> {
         166, // umount2
         161, // chroot
         288, // accept4
+    ];
+
+    // asm-generic/unistd.h syscall numbers for Linux aarch64
+    #[cfg(target_arch = "aarch64")]
+    const DENIED: &[u32] = &[
+        39,  // umount2
+        40,  // mount
+        51,  // chroot
+        117, // ptrace
+        198, // socket
+        200, // bind
+        201, // listen
+        202, // accept
+        203, // connect
+        206, // sendto
+        207, // recvfrom
+        242, // accept4
     ];
 
     let mut filter = [SockFilter {
@@ -572,7 +672,7 @@ unsafe fn apply_seccomp_compiler_tool_filter() -> io::Result<()> {
         code: BPF_JMP | BPF_JEQ | BPF_K,
         jt: 1,
         jf: 0,
-        k: AUDIT_ARCH_X86_64,
+        k: AUDIT_ARCH_CURRENT,
     };
     pos += 1;
     filter[pos] = SockFilter {
@@ -645,7 +745,10 @@ unsafe fn apply_seccomp_compiler_tool_filter() -> io::Result<()> {
 ///
 /// # Safety
 /// Must be called in a forked child process before `exec`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub unsafe fn apply_seccomp_native_filter() -> io::Result<()> {
     unsafe { apply_seccomp_untrusted_filter(None) }
 }
@@ -654,7 +757,10 @@ pub unsafe fn apply_seccomp_native_filter() -> io::Result<()> {
 ///
 /// # Safety
 /// Always returns `Unsupported` on non-Linux-x86_64.
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub unsafe fn apply_seccomp_native_filter() -> io::Result<()> {
     ensure_os_isolation_supported()
 }
@@ -663,7 +769,10 @@ pub unsafe fn apply_seccomp_native_filter() -> io::Result<()> {
 // Linux Landlock LSM filesystem confinement (0 external dependencies)
 // ============================================================================
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn apply_landlock_confinement(
     workdir_c: &CString,
     exec_fd: i32,
@@ -761,7 +870,7 @@ unsafe fn apply_landlock_confinement(
         Ok(())
     };
 
-    let add_path_rule = |path_ptr: *const i8, allowed: u64| -> Result<(), i32> {
+    let add_path_rule = |path_ptr: *const std::ffi::c_char, allowed: u64| -> Result<(), i32> {
         let fd = unsafe { open(path_ptr, O_PATH | O_CLOEXEC, 0) };
         if fd < 0 {
             return Ok(()); // optional path not present
@@ -774,12 +883,8 @@ unsafe fn apply_landlock_confinement(
     };
 
     // 1. Job scratch directory: read/write regular files ONLY — NO EXECUTE, NO SOCK/FIFO/SYM.
-    let work_access = FS_READ_FILE
-        | FS_READ_DIR
-        | FS_WRITE_FILE
-        | FS_MAKE_REG
-        | FS_REMOVE_FILE
-        | FS_TRUNCATE;
+    let work_access =
+        FS_READ_FILE | FS_READ_DIR | FS_WRITE_FILE | FS_MAKE_REG | FS_REMOVE_FILE | FS_TRUNCATE;
     if let Err(e) = add_path_rule(workdir_c.as_ptr(), work_access) {
         unsafe {
             close(ruleset_fd);
@@ -807,9 +912,9 @@ unsafe fn apply_landlock_confinement(
 
     // 4. Minimal pseudo-devices
     for dev in [
-        b"/dev/null\0".as_ptr() as *const i8,
-        b"/dev/zero\0".as_ptr() as *const i8,
-        b"/dev/urandom\0".as_ptr() as *const i8,
+        c"/dev/null".as_ptr(),
+        c"/dev/zero".as_ptr(),
+        c"/dev/urandom".as_ptr(),
     ] {
         let _ = add_path_rule(dev, FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE);
     }
@@ -888,7 +993,9 @@ impl CgroupJobGuard {
     }
 
     fn can_create_subcgroup(dir: &Path) -> bool {
-        let probe = dir.join(format!(".nokyma_probe_{}", std::process::id()));
+        static PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let probe = dir.join(format!(".nokyma_probe_{}_{}", std::process::id(), seq));
         if fs::create_dir(&probe).is_ok() {
             let _ = fs::remove_dir(&probe);
             true
@@ -911,8 +1018,11 @@ impl Drop for CgroupJobGuard {
 // Helper: async-signal-safe write to /proc/self/* and status pipe
 // ============================================================================
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-unsafe fn write_proc_file(path: *const i8, data: &[u8]) -> Result<(), i32> {
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+unsafe fn write_proc_file(path: *const std::ffi::c_char, data: &[u8]) -> Result<(), i32> {
     const O_WRONLY: i32 = 1;
     const O_CLOEXEC: i32 = 0o2000000;
     let fd = unsafe { open(path, O_WRONLY | O_CLOEXEC, 0) };
@@ -928,19 +1038,24 @@ unsafe fn write_proc_file(path: *const i8, data: &[u8]) -> Result<(), i32> {
     unsafe {
         close(fd);
     }
-    if let Some(e) = err {
-        Err(e)
-    } else {
-        Ok(())
-    }
+    if let Some(e) = err { Err(e) } else { Ok(()) }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn report_child_err_and_exit(status_fd: i32, stage: u8, errno: i32) -> ! {
     let mut msg = [0u8; 5];
     msg[0] = stage;
     msg[1..5].copy_from_slice(&errno.to_le_bytes());
-    let _ = unsafe { write(status_fd, msg.as_ptr() as *const std::ffi::c_void, msg.len()) };
+    let _ = unsafe {
+        write(
+            status_fd,
+            msg.as_ptr() as *const std::ffi::c_void,
+            msg.len(),
+        )
+    };
     unsafe { _exit(126) }
 }
 
@@ -948,7 +1063,8 @@ fn resolve_executable(bin: &Path) -> io::Result<PathBuf> {
     if bin.components().count() > 1 || bin.is_absolute() {
         return fs::canonicalize(bin);
     }
-    let path_var = std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+    let path_var =
+        std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
     for dir in std::env::split_paths(&path_var) {
         let cand = dir.join(bin);
         if cand.is_file() {
@@ -973,7 +1089,10 @@ fn read_bounded<R: Read>(mut reader: R, limit: usize) -> Vec<u8> {
     buf
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 struct PivotRootPlan {
     newroot_c: CString,
     work_dst_c: CString,
@@ -995,7 +1114,10 @@ struct PivotRootPlan {
     has_lib64: bool,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 impl PivotRootPlan {
     fn prepare(newroot: &Path) -> io::Result<Self> {
         let c = |p: PathBuf| {
@@ -1044,7 +1166,10 @@ impl PivotRootPlan {
         const MS_REC: u64 = 16384;
         const MS_PRIVATE: u64 = 1 << 18;
         const MNT_DETACH: i32 = 2;
+        #[cfg(target_arch = "x86_64")]
         const SYS_PIVOT_ROOT: i64 = 155;
+        #[cfg(target_arch = "aarch64")]
+        const SYS_PIVOT_ROOT: i64 = 41;
         const O_CREAT: i32 = 0o100;
         const O_WRONLY: i32 = 1;
         const O_CLOEXEC: i32 = 0o2000000;
@@ -1055,7 +1180,7 @@ impl PivotRootPlan {
         if unsafe {
             mount(
                 std::ptr::null(),
-                b"/\0".as_ptr() as *const i8,
+                c"/".as_ptr(),
                 std::ptr::null(),
                 MS_REC | MS_PRIVATE,
                 std::ptr::null(),
@@ -1068,11 +1193,11 @@ impl PivotRootPlan {
         // Mount minimal tmpfs as new root
         if unsafe {
             mount(
-                b"tmpfs\0".as_ptr() as *const i8,
+                c"tmpfs".as_ptr(),
                 self.newroot_c.as_ptr(),
-                b"tmpfs\0".as_ptr() as *const i8,
+                c"tmpfs".as_ptr(),
                 MS_NOSUID | MS_NODEV,
-                b"size=16m\0".as_ptr() as *const i8,
+                c"size=16m".as_ptr(),
             )
         } != 0
         {
@@ -1118,71 +1243,65 @@ impl PivotRootPlan {
         }
 
         // Helper: bind-mount a runtime library dir read-only
-        let bind_ro = |src: *const i8, dst: *const i8| -> Result<(), i32> {
-            if unsafe { mkdir(dst, 0o755) } != 0 {
-                return Err(err());
-            }
-            if unsafe { mount(src, dst, std::ptr::null(), MS_BIND | MS_REC, std::ptr::null()) } != 0
-            {
-                return Err(err());
-            }
-            let _ = unsafe {
-                mount(
-                    std::ptr::null(),
-                    dst,
-                    std::ptr::null(),
-                    MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
-                    std::ptr::null(),
-                )
-            };
-            Ok(())
-        };
-
-        if self.has_usr_lib {
-            bind_ro(b"/usr/lib\0".as_ptr() as *const i8, self.usr_lib_dst_c.as_ptr())?;
-        }
-        if self.has_usr_lib64 {
-            bind_ro(
-                b"/usr/lib64\0".as_ptr() as *const i8,
-                self.usr_lib64_dst_c.as_ptr(),
-            )?;
-        }
-        if self.has_lib {
-            if self.lib_is_symlink {
-                if unsafe {
-                    symlink(b"usr/lib\0".as_ptr() as *const i8, self.lib_dst_c.as_ptr())
-                } != 0
-                {
+        let bind_ro =
+            |src: *const std::ffi::c_char, dst: *const std::ffi::c_char| -> Result<(), i32> {
+                if unsafe { mkdir(dst, 0o755) } != 0 {
                     return Err(err());
                 }
-            } else {
-                bind_ro(b"/lib\0".as_ptr() as *const i8, self.lib_dst_c.as_ptr())?;
-            }
-        }
-        if self.has_lib64 {
-            if self.lib64_is_symlink {
                 if unsafe {
-                    symlink(
-                        b"usr/lib64\0".as_ptr() as *const i8,
-                        self.lib64_dst_c.as_ptr(),
+                    mount(
+                        src,
+                        dst,
+                        std::ptr::null(),
+                        MS_BIND | MS_REC,
+                        std::ptr::null(),
                     )
                 } != 0
                 {
                     return Err(err());
                 }
+                let _ = unsafe {
+                    mount(
+                        std::ptr::null(),
+                        dst,
+                        std::ptr::null(),
+                        MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
+                        std::ptr::null(),
+                    )
+                };
+                Ok(())
+            };
+
+        if self.has_usr_lib {
+            bind_ro(c"/usr/lib".as_ptr(), self.usr_lib_dst_c.as_ptr())?;
+        }
+        if self.has_usr_lib64 {
+            bind_ro(c"/usr/lib64".as_ptr(), self.usr_lib64_dst_c.as_ptr())?;
+        }
+        if self.has_lib {
+            if self.lib_is_symlink {
+                if unsafe { symlink(c"usr/lib".as_ptr(), self.lib_dst_c.as_ptr()) } != 0 {
+                    return Err(err());
+                }
             } else {
-                bind_ro(b"/lib64\0".as_ptr() as *const i8, self.lib64_dst_c.as_ptr())?;
+                bind_ro(c"/lib".as_ptr(), self.lib_dst_c.as_ptr())?;
+            }
+        }
+        if self.has_lib64 {
+            if self.lib64_is_symlink {
+                if unsafe { symlink(c"usr/lib64".as_ptr(), self.lib64_dst_c.as_ptr()) } != 0 {
+                    return Err(err());
+                }
+            } else {
+                bind_ro(c"/lib64".as_ptr(), self.lib64_dst_c.as_ptr())?;
             }
         }
 
         // Bind-mount minimal /dev/{null,zero,urandom}
         for (src, dst) in [
-            (b"/dev/null\0".as_ptr() as *const i8, self.dev_null_dst_c.as_ptr()),
-            (b"/dev/zero\0".as_ptr() as *const i8, self.dev_zero_dst_c.as_ptr()),
-            (
-                b"/dev/urandom\0".as_ptr() as *const i8,
-                self.dev_urandom_dst_c.as_ptr(),
-            ),
+            (c"/dev/null".as_ptr(), self.dev_null_dst_c.as_ptr()),
+            (c"/dev/zero".as_ptr(), self.dev_zero_dst_c.as_ptr()),
+            (c"/dev/urandom".as_ptr(), self.dev_urandom_dst_c.as_ptr()),
         ] {
             let fd = unsafe { open(dst, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644) };
             if fd >= 0 {
@@ -1204,18 +1323,18 @@ impl PivotRootPlan {
         {
             return Err(err());
         }
-        if unsafe { chdir(b"/work\0".as_ptr() as *const i8) } != 0 {
+        if unsafe { chdir(c"/work".as_ptr()) } != 0 {
             return Err(err());
         }
-        if unsafe { umount2(b"/old_root\0".as_ptr() as *const i8, MNT_DETACH) } != 0 {
+        if unsafe { umount2(c"/old_root".as_ptr(), MNT_DETACH) } != 0 {
             return Err(err());
         }
-        let _ = unsafe { rmdir(b"/old_root\0".as_ptr() as *const i8) };
+        let _ = unsafe { rmdir(c"/old_root".as_ptr()) };
         // Lock root `/` read-only
         let _ = unsafe {
             mount(
                 std::ptr::null(),
-                b"/\0".as_ptr() as *const i8,
+                c"/".as_ptr(),
                 std::ptr::null(),
                 MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
                 std::ptr::null(),
@@ -1225,7 +1344,10 @@ impl PivotRootPlan {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn userns_pivot_root_supported() -> bool {
     use std::sync::OnceLock;
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
@@ -1251,20 +1373,16 @@ fn userns_pivot_root_supported() -> bool {
                 if unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0 {
                     _exit(1);
                 }
-                let _ = write_proc_file(b"/proc/self/setgroups\0".as_ptr() as *const i8, b"deny");
-                if write_proc_file(b"/proc/self/uid_map\0".as_ptr() as *const i8, uid_map.as_bytes())
-                    .is_err()
-                {
+                let _ = write_proc_file(c"/proc/self/setgroups".as_ptr(), b"deny");
+                if write_proc_file(c"/proc/self/uid_map".as_ptr(), uid_map.as_bytes()).is_err() {
                     _exit(2);
                 }
-                if write_proc_file(b"/proc/self/gid_map\0".as_ptr() as *const i8, gid_map.as_bytes())
-                    .is_err()
-                {
+                if write_proc_file(c"/proc/self/gid_map".as_ptr(), gid_map.as_bytes()).is_err() {
                     _exit(3);
                 }
                 if mount(
                     std::ptr::null(),
-                    b"/\0".as_ptr() as *const i8,
+                    c"/".as_ptr(),
                     std::ptr::null(),
                     MS_REC | MS_PRIVATE,
                     std::ptr::null(),
@@ -1285,7 +1403,10 @@ fn userns_pivot_root_supported() -> bool {
 
 /// Runs a command under the specified [`IsolationProfile`] with bounded streaming pipes,
 /// wall-clock timeout (`-pgid` `SIGKILL`), and fail-closed OS isolation.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub fn run_isolated_command(
     bin: &Path,
     args: &[&str],
@@ -1299,8 +1420,13 @@ pub fn run_isolated_command(
 
     let resolved_bin = resolve_executable(bin)
         .map_err(|e| format!("failed to resolve '{}': {}", bin.display(), e))?;
-    let canonical_workdir = fs::canonicalize(workdir)
-        .map_err(|e| format!("failed to canonicalize workdir '{}': {}", workdir.display(), e))?;
+    let canonical_workdir = fs::canonicalize(workdir).map_err(|e| {
+        format!(
+            "failed to canonicalize workdir '{}': {}",
+            workdir.display(),
+            e
+        )
+    })?;
 
     let bin_c = CString::new(resolved_bin.as_os_str().as_bytes())
         .map_err(|_| "NUL byte in binary path".to_string())?;
@@ -1330,7 +1456,7 @@ pub fn run_isolated_command(
         };
         argv_c.push(CString::new(rewritten).map_err(|_| "NUL byte in argument".to_string())?);
     }
-    let mut argv_ptrs: Vec<*const i8> = argv_c.iter().map(|s| s.as_ptr()).collect();
+    let mut argv_ptrs: Vec<*const std::ffi::c_char> = argv_c.iter().map(|s| s.as_ptr()).collect();
     argv_ptrs.push(std::ptr::null());
 
     let use_userns = profile == IsolationProfile::UntrustedJob && userns_pivot_root_supported();
@@ -1347,7 +1473,7 @@ pub fn run_isolated_command(
         CString::new(format!("NOKYMA_LANG={}", lang)).map_err(|_| "NUL in lang".to_string())?,
         CString::new(format!("HOME={}", home_val)).map_err(|_| "NUL in HOME".to_string())?,
     ];
-    let mut env_ptrs: Vec<*const i8> = env_c.iter().map(|s| s.as_ptr()).collect();
+    let mut env_ptrs: Vec<*const std::ffi::c_char> = env_c.iter().map(|s| s.as_ptr()).collect();
     env_ptrs.push(std::ptr::null());
 
     // Pre-build uid_map / gid_map strings before fork (async-signal-safe)
@@ -1359,10 +1485,10 @@ pub fn run_isolated_command(
     // Pre-build Landlock library dir list before fork
     let mut ro_lib_dirs = Vec::new();
     for cand in ["/lib", "/lib64", "/usr/lib", "/usr/lib64"] {
-        if Path::new(cand).exists() {
-            if let Ok(cs) = CString::new(cand) {
-                ro_lib_dirs.push(cs);
-            }
+        if Path::new(cand).exists()
+            && let Ok(cs) = CString::new(cand)
+        {
+            ro_lib_dirs.push(cs);
         }
     }
     let work_pivoted_c = CString::new("/work").unwrap();
@@ -1371,8 +1497,7 @@ pub fn run_isolated_command(
     let root_stage_dir = if use_userns {
         let seq = JOB_SEQ.fetch_add(1, Ordering::Relaxed);
         let d = std::env::temp_dir().join(format!("nokyma_rootfs_{}_{}", std::process::id(), seq));
-        fs::create_dir(&d)
-            .map_err(|e| format!("failed to create rootfs staging dir: {}", e))?;
+        fs::create_dir(&d).map_err(|e| format!("failed to create rootfs staging dir: {}", e))?;
         Some(d)
     } else {
         None
@@ -1438,7 +1563,7 @@ pub fn run_isolated_command(
             setpgid(0, 0);
 
             // Wire stdin -> /dev/null, stdout -> out_pipe[1], stderr -> err_pipe[1]
-            let devnull = open(b"/dev/null\0".as_ptr() as *const i8, 0, 0);
+            let devnull = open(c"/dev/null".as_ptr(), 0, 0);
             if devnull >= 0 {
                 let _ = dup2(devnull, 0);
                 if devnull > 2 {
@@ -1479,7 +1604,10 @@ pub fn run_isolated_command(
                     const CLONE_NEWUSER: i32 = 0x1000_0000;
                     const CLONE_NEWPID: i32 = 0x2000_0000;
                     const CLONE_NEWNET: i32 = 0x4000_0000;
+                    #[cfg(target_arch = "x86_64")]
                     const SYS_EXECVEAT: i64 = 322;
+                    #[cfg(target_arch = "aarch64")]
+                    const SYS_EXECVEAT: i64 = 281;
                     const AT_EMPTY_PATH: usize = 0x1000;
 
                     // 1. Open target binary BEFORE pivot_root and park at EXEC_FD (O_CLOEXEC).
@@ -1501,35 +1629,26 @@ pub fn run_isolated_command(
                     if use_userns
                         && unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) == 0
                     {
-                        let _ = write_proc_file(
-                            b"/proc/self/setgroups\0".as_ptr() as *const i8,
-                            b"deny",
-                        );
-                        let uid_ok = write_proc_file(
-                            b"/proc/self/uid_map\0".as_ptr() as *const i8,
-                            uid_map_str.as_bytes(),
-                        )
-                        .is_ok();
-                        let gid_ok = write_proc_file(
-                            b"/proc/self/gid_map\0".as_ptr() as *const i8,
-                            gid_map_str.as_bytes(),
-                        )
-                        .is_ok();
-                        if uid_ok && gid_ok {
-                            if let Some(ref plan) = pivot_plan {
-                                if plan.enter_minimal_rootfs(&workdir_c).is_ok() {
-                                    pivoted = true;
-                                    in_pid_ns = true;
-                                }
-                            }
+                        let _ = write_proc_file(c"/proc/self/setgroups".as_ptr(), b"deny");
+                        let uid_ok =
+                            write_proc_file(c"/proc/self/uid_map".as_ptr(), uid_map_str.as_bytes())
+                                .is_ok();
+                        let gid_ok =
+                            write_proc_file(c"/proc/self/gid_map".as_ptr(), gid_map_str.as_bytes())
+                                .is_ok();
+                        if uid_ok
+                            && gid_ok
+                            && let Some(ref plan) = pivot_plan
+                            && plan.enter_minimal_rootfs(&workdir_c).is_ok()
+                        {
+                            pivoted = true;
+                            in_pid_ns = true;
                         }
                     }
 
-                    if !pivoted {
-                        if chdir(workdir_c.as_ptr()) != 0 {
-                            let e = io::Error::last_os_error().raw_os_error().unwrap_or(1);
-                            report_child_err_and_exit(st_fd, 1, e);
-                        }
+                    if !pivoted && chdir(workdir_c.as_ptr()) != 0 {
+                        let e = io::Error::last_os_error().raw_os_error().unwrap_or(1);
+                        report_child_err_and_exit(st_fd, 1, e);
                     }
 
                     // 3. If we entered CLONE_NEWPID, fork once so the untrusted job becomes PID 1
@@ -1565,8 +1684,8 @@ pub fn run_isolated_command(
                     } else {
                         apply_landlock_confinement(&workdir_c, exec_fd, &ro_lib_dirs)
                     };
-                    if !pivoted && ll_res.is_err() {
-                        report_child_err_and_exit(st_fd, 5, ll_res.unwrap_err());
+                    if !pivoted && let Err(code) = ll_res {
+                        report_child_err_and_exit(st_fd, 5, code);
                     }
 
                     // 5. Fail-closed kernel rlimits (RLIMIT_NOFILE=64 < EXEC_FD=250).
@@ -1585,7 +1704,7 @@ pub fn run_isolated_command(
                     syscall(
                         SYS_EXECVEAT,
                         EXEC_FD as usize,
-                        b"\0".as_ptr() as usize,
+                        c"".as_ptr() as usize,
                         argv_ptrs.as_ptr() as usize,
                         env_ptrs.as_ptr() as usize,
                         AT_EMPTY_PATH,
@@ -1711,7 +1830,10 @@ pub fn run_isolated_command(
 }
 
 /// Fail-closed on non-Linux-x86_64 platforms: refuses untrusted execution.
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub fn run_isolated_command(
     _bin: &Path,
     _args: &[&str],
@@ -1721,19 +1843,21 @@ pub fn run_isolated_command(
     _profile: IsolationProfile,
     _max_output_bytes: usize,
 ) -> Result<IsolatedOutput, String> {
-    Err("sandbox fail-closed: OS-level isolation requires Linux x86_64".into())
+    Err("sandbox fail-closed: OS-level isolation requires Linux x86_64 or aarch64".into())
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod redteam_tests {
     use super::*;
+    use std::process::Command;
 
     fn compile_and_run_isolated(name: &str, c_code: &str) -> (bool, String) {
-        let dir = std::env::temp_dir().join(format!(
-            "nokyma_redteam_{}_{}",
-            name,
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("nokyma_redteam_{}_{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let c_path = dir.join("probe.c");

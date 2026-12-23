@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, TcpStream};
+use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -101,10 +101,7 @@ impl IpRateLimiter {
         };
 
         // 1. Evict expired entries from the oldest end of the LRU index (amortized O(1)).
-        loop {
-            let Some((&oldest_seq, &oldest_ip)) = state.lru.iter().next() else {
-                break;
-            };
+        while let Some((&oldest_seq, &oldest_ip)) = state.lru.iter().next() {
             let expired = state
                 .buckets
                 .get(&oldest_ip)
@@ -124,7 +121,9 @@ impl IpRateLimiter {
 
         if let Some(entry) = state.buckets.get_mut(&ip) {
             let old_seq = entry.last_seq;
-            let elapsed = now.saturating_duration_since(entry.last_refill).as_secs_f64();
+            let elapsed = now
+                .saturating_duration_since(entry.last_refill)
+                .as_secs_f64();
             entry.tokens = (entry.tokens + elapsed * self.refill_per_sec).min(self.capacity);
             entry.last_refill = now;
             entry.last_seq = new_seq;
@@ -180,7 +179,9 @@ pub struct HttpRequest {
 
 impl HttpRequest {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(|s| s.as_str())
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(|s| s.as_str())
     }
 }
 
@@ -213,8 +214,7 @@ impl Read for DeadlineTcpReader {
         match self.stream.read(buf) {
             Ok(n) => Ok(n),
             Err(e)
-                if e.kind() == io::ErrorKind::WouldBlock
-                    || e.kind() == io::ErrorKind::TimedOut =>
+                if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::TimedOut =>
             {
                 Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -384,16 +384,45 @@ pub fn parse_request_from_reader<R: BufRead>(
     }
     let req_line = read_bounded_line(reader, MAX_HEADER_LINE_BYTES)?;
     if req_line.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "empty request"));
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "empty request",
+        ));
     }
     let mut parts = req_line.split_whitespace();
     let method = parts
         .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing HTTP method"))?
-        .to_string();
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing HTTP method"))?;
     let target = parts
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing HTTP target"))?;
+    let version = parts
+        .next()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing HTTP version"))?;
+    if parts.next().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected extra tokens in request line",
+        ));
+    }
+    if !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unsupported HTTP version",
+        ));
+    }
+    if !method
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b == b'-' || b == b'_')
+        || target.bytes().any(|b| b <= 0x20 || b == 0x7f)
+        || !target.starts_with('/')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid HTTP method or target",
+        ));
+    }
+    let method = method.to_string();
     let (path, query) = match target.split_once('?') {
         Some((p, q)) => (p.to_string(), q.to_string()),
         None => (target.to_string(), String::new()),
@@ -439,13 +468,13 @@ pub fn parse_request_from_reader<R: BufRead>(
                         "invalid Content-Length header",
                     ));
                 }
-                if let Some(prev) = headers.get(&key) {
-                    if prev != &val {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "conflicting duplicate Content-Length headers",
-                        ));
-                    }
+                if let Some(prev) = headers.get(&key)
+                    && prev != &val
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "conflicting duplicate Content-Length headers",
+                    ));
                 }
             } else if key == "transfer-encoding" {
                 if headers.contains_key(&key) {
@@ -588,14 +617,52 @@ pub struct ProxyResponse {
     pub elapsed_us: u128,
 }
 
-fn parse_host_port(base_url: &str) -> Result<String, String> {
-    let stripped = base_url
-        .trim()
-        .strip_prefix("http://")
-        .unwrap_or(base_url.trim());
+const MAX_PROXY_BODY_BYTES: usize = 2 * 1024 * 1024;
+const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+pub fn parse_host_port(base_url: &str) -> Result<String, String> {
+    let trimmed = base_url.trim();
+    if trimmed.is_empty()
+        || trimmed.bytes().any(|b| b <= 0x20 || b == 0x7f)
+        || trimmed.contains('@')
+    {
+        return Err("invalid upstream URL".to_string());
+    }
+    if trimmed.starts_with("https://") {
+        return Err("https:// upstream is not supported by the plain HTTP proxy".to_string());
+    }
+    let stripped = if let Some(rest) = trimmed.strip_prefix("http://") {
+        rest
+    } else if trimmed.contains("://") {
+        return Err("unsupported upstream scheme".to_string());
+    } else {
+        trimmed
+    };
     let host_port = stripped.split('/').next().unwrap_or(stripped);
-    if host_port.contains(':') {
-        Ok(host_port.to_string())
+    if host_port.is_empty() {
+        return Err("empty upstream host".to_string());
+    }
+    if let Some(after_bracket) = host_port.strip_prefix('[') {
+        let (addr, rest) = after_bracket
+            .split_once(']')
+            .ok_or_else(|| "unterminated IPv6 literal in upstream URL".to_string())?;
+        if addr.is_empty() || addr.parse::<IpAddr>().is_err() {
+            return Err("invalid IPv6 address in upstream URL".to_string());
+        }
+        if rest.is_empty() {
+            Ok(format!("[{}]:80", addr))
+        } else if let Some(port) = rest.strip_prefix(':') {
+            port.parse::<u16>()
+                .map(|p| format!("[{}]:{}", addr, p))
+                .map_err(|_| "invalid port in upstream URL".to_string())
+        } else {
+            Err("invalid IPv6 host:port in upstream URL".to_string())
+        }
+    } else if let Some((host, port)) = host_port.rsplit_once(':') {
+        if host.is_empty() || port.parse::<u16>().is_err() {
+            return Err("invalid host:port in upstream URL".to_string());
+        }
+        Ok(format!("{}:{}", host, port))
     } else {
         Ok(format!("{}:80", host_port))
     }
@@ -621,9 +688,23 @@ pub fn proxy_request(
     accept_language: Option<&str>,
     body: &[u8],
 ) -> Result<ProxyResponse, String> {
+    if method.is_empty()
+        || !method
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b == b'-' || b == b'_')
+        || path.bytes().any(|b| b <= 0x20 || b == 0x7f)
+        || query.bytes().any(|b| b <= 0x20 || b == 0x7f)
+    {
+        return Err("invalid proxy request line component".to_string());
+    }
     let hp = parse_host_port(base_url)?;
     let started = Instant::now();
-    let mut stream = TcpStream::connect(&hp)
+    let sock_addr = hp
+        .to_socket_addrs()
+        .map_err(|e| format!("failed to resolve upstream '{}': {}", hp, e))?
+        .next()
+        .ok_or_else(|| format!("upstream '{}' resolved to no addresses", hp))?;
+    let mut stream = TcpStream::connect_timeout(&sock_addr, PROXY_CONNECT_TIMEOUT)
         .map_err(|e| format!("failed to connect to upstream '{}': {}", hp, e))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(6)));
@@ -634,21 +715,21 @@ pub fn proxy_request(
         format!("{}?{}", path, query)
     };
     let mut req = format!("{} {} HTTP/1.1\r\nHost: {}\r\n", method, target, hp);
-    if let Some(t) = token {
-        if !t.is_empty() {
-            req.push_str(&format!(
-                "X-Nokyma-Token: {}\r\n",
-                t.replace(['\r', '\n'], "")
-            ));
-        }
+    if let Some(t) = token
+        && !t.is_empty()
+    {
+        req.push_str(&format!(
+            "X-Nokyma-Token: {}\r\n",
+            t.replace(['\r', '\n'], "")
+        ));
     }
-    if let Some(al) = accept_language {
-        if !al.is_empty() {
-            req.push_str(&format!(
-                "Accept-Language: {}\r\n",
-                al.replace(['\r', '\n'], "")
-            ));
-        }
+    if let Some(al) = accept_language
+        && !al.is_empty()
+    {
+        req.push_str(&format!(
+            "Accept-Language: {}\r\n",
+            al.replace(['\r', '\n'], "")
+        ));
     }
     if !body.is_empty() {
         req.push_str("Content-Type: application/json\r\n");
@@ -665,9 +746,7 @@ pub fn proxy_request(
         .map_err(|e| format!("upstream write error: {}", e))?;
 
     let mut reader = BufReader::new(stream);
-    let mut status_line = String::new();
-    reader
-        .read_line(&mut status_line)
+    let status_line = read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES)
         .map_err(|e| format!("upstream read error: {}", e))?;
     let status = status_line
         .split_whitespace()
@@ -677,14 +756,17 @@ pub fn proxy_request(
 
     let mut content_len: Option<usize> = None;
     let mut content_type = "application/json".to_string();
+    let mut header_count = 0usize;
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
+        let line = read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES)
+            .map_err(|e| format!("upstream header read error: {}", e))?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
+        }
+        header_count += 1;
+        if header_count > MAX_HEADERS {
+            return Err("too many upstream headers".to_string());
         }
         if let Some((k, v)) = trimmed.split_once(':') {
             if k.eq_ignore_ascii_case("content-length") {
@@ -697,13 +779,19 @@ pub fn proxy_request(
 
     let mut resp_body = Vec::new();
     if let Some(len) = content_len {
-        let capped = len.min(2 * 1024 * 1024);
+        let capped = len.min(MAX_PROXY_BODY_BYTES);
         resp_body.resize(capped, 0);
         reader
             .read_exact(&mut resp_body)
             .map_err(|e| format!("upstream body read error: {}", e))?;
     } else {
-        let _ = reader.read_to_end(&mut resp_body);
+        let mut limited = reader.take((MAX_PROXY_BODY_BYTES + 1) as u64);
+        limited
+            .read_to_end(&mut resp_body)
+            .map_err(|e| format!("upstream body read error: {}", e))?;
+        if resp_body.len() > MAX_PROXY_BODY_BYTES {
+            resp_body.truncate(MAX_PROXY_BODY_BYTES);
+        }
     }
 
     Ok(ProxyResponse {
@@ -731,14 +819,19 @@ mod tests {
         assert_eq!(req.body, b"hello world");
 
         // Reject TE + Content-Length request smuggling (RFC 9112 §6.3)
-        let smuggle = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n";
+        let smuggle =
+            b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n";
         let mut cur2 = Cursor::new(&smuggle[..]);
-        assert!(parse_request_from_reader(&mut cur2, Instant::now() + Duration::from_secs(5)).is_err());
+        assert!(
+            parse_request_from_reader(&mut cur2, Instant::now() + Duration::from_secs(5)).is_err()
+        );
 
         // Reject conflicting duplicate Content-Length
         let dup_cl = b"POST / HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 10\r\n\r\nhello";
         let mut cur3 = Cursor::new(&dup_cl[..]);
-        assert!(parse_request_from_reader(&mut cur3, Instant::now() + Duration::from_secs(5)).is_err());
+        assert!(
+            parse_request_from_reader(&mut cur3, Instant::now() + Duration::from_secs(5)).is_err()
+        );
     }
 
     #[test]

@@ -8,21 +8,24 @@
 //!    or distributed IP-rotation floods.
 
 use nokyma_playground::http::{
-    parse_request_from_reader, read_request_with_deadline, IpRateLimiter,
+    IpRateLimiter, parse_request_from_reader, read_request_with_deadline,
 };
-use nokyma_playground::isolation::{run_isolated_command, IsolationProfile};
+use nokyma_playground::isolation::{IsolationProfile, run_isolated_command};
 use nokyma_playground::sandbox;
 use std::fs;
 use std::io::{self, Cursor, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn compile_c_probe(dir: &std::path::Path, name: &str, c_src: &str) -> PathBuf {
     let c_path = dir.join(format!("{}.c", name));
     let bin_path = dir.join(name);
@@ -40,7 +43,10 @@ fn compile_c_probe(dir: &std::path::Path, name: &str, c_src: &str) -> PathBuf {
     bin_path
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_aot_cannot_open_socket_or_reach_internal_listener() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind internal listener");
@@ -49,10 +55,7 @@ fn redteam_aot_cannot_open_socket_or_reach_internal_listener() {
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_bg = Arc::clone(&hits);
 
-    let probe_dir = std::env::temp_dir().join(format!(
-        "nokyma_p23_net_{}",
-        std::process::id()
-    ));
+    let probe_dir = std::env::temp_dir().join(format!("nokyma_p23_net_{}", std::process::id()));
     let _ = fs::remove_dir_all(&probe_dir);
     fs::create_dir_all(&probe_dir).unwrap();
 
@@ -104,10 +107,17 @@ int main(void) {{
         res.stdout,
         res.stderr
     );
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "internal listener must receive 0 connections");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "internal listener must receive 0 connections"
+    );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_vm_run_action_enforces_same_os_isolation_as_aot() {
     // End-to-end test through `sandbox::handle_lang_action(..., "run", ...)` using a compiled
@@ -181,7 +191,10 @@ int main(int argc, char **argv) {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_cannot_execve_execveat_or_fork_bomb() {
     let dir = std::env::temp_dir().join(format!("nokyma_p23_exec_{}", std::process::id()));
@@ -251,14 +264,18 @@ int main(void) {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn redteam_cannot_read_host_secrets_or_write_outside_scratch_dir() {
     let dir = std::env::temp_dir().join(format!("nokyma_p23_fs_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    let canary_path = std::env::temp_dir().join(format!("nokyma_p23_secret_{}.txt", std::process::id()));
+    let canary_path =
+        std::env::temp_dir().join(format!("nokyma_p23_secret_{}.txt", std::process::id()));
     fs::write(&canary_path, "TOP_SECRET_CANARY_TOKEN").unwrap();
     let escape_write_path =
         std::env::temp_dir().join(format!("nokyma_p23_escape_out_{}.txt", std::process::id()));
@@ -316,7 +333,10 @@ int main(void) {{
     let _ = fs::remove_file(&escape_write_path);
     let _ = fs::remove_dir_all(&dir);
 
-    assert!(!escaped_written, "escape write file must not be created outside scratch dir");
+    assert!(
+        !escaped_written,
+        "escape write file must not be created outside scratch dir"
+    );
     assert!(
         res.success && res.stdout.contains("FS_BOUNDARY_INTACT"),
         "filesystem escape check failed: stdout={:?} stderr={:?}",

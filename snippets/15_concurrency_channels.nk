@@ -1,0 +1,34 @@
+// title: Structured Concurrency & Channels
+// description: Fan-out / fan-in tasks using sync, spawn, and a typed JobMsg ADT over bounded Channel[JobMsg].
+
+type JobMsg = Work(Int) | Stop
+
+task worker(jobs: Channel[JobMsg], out: Channel[Int]) {
+    let mut running = true
+    while running {
+        match recv(jobs) {
+            JobMsg::Stop => {
+                running = false
+            },
+            JobMsg::Work(n) => {
+                send(out, n * n)
+            },
+        }
+    }
+}
+
+fn main() -> Int {
+    let jobs: Channel[JobMsg] = channel_bounded(4)
+    let out: Channel[Int] = channel_bounded(4)
+    let mut total = 0
+    sync {
+        spawn worker(jobs, out)
+        send(jobs, JobMsg::Work(2))
+        send(jobs, JobMsg::Work(3))
+        send(jobs, JobMsg::Work(4))
+        send(jobs, JobMsg::Stop)
+        total = recv(out) + recv(out) + recv(out)
+    }
+    print("sum_of_squares=" + to_string(total))
+    return total
+}
