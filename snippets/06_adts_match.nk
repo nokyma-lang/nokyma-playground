@@ -1,17 +1,18 @@
-// title: Sum types, Result[T, E] and pattern matching
-// description: Predeclared generic Result[T, E] with exhaustive match expressions and safe division without exceptions.
+// title: Sum types, generic Outcome[T, E] and pattern matching
+// description: Generic algebraic data types with exhaustive match and safe division without exceptions (Result[T, E] is predeclared post-v1.1.2).
+type Outcome[T, E] = Ok(T) | Err(E)
 
-fn safe_div(a: Int, b: Int) -> Result[Int, String] {
+fn safe_div(a: Int, b: Int) -> Outcome[Int, String] {
     if b == 0 {
-        return Result::Err("division by zero")
+        return Outcome::Err("division by zero")
     }
-    return Result::Ok(a / b)
+    return Outcome::Ok(a / b)
 }
 
-fn describe(r: Result[Int, String]) -> String {
+fn describe(r: Outcome[Int, String]) -> String {
     return match r {
-        Result::Ok(v) => "ok: " + to_string(v),
-        Result::Err(reason) => "error: " + reason,
+        Outcome::Ok(v) => "ok: " + to_string(v),
+        Outcome::Err(reason) => "error: " + reason,
     }
 }
 
