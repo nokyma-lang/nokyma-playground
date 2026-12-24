@@ -16,9 +16,9 @@ Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida 
   - `nokymac inspect --json` debe tener éxito con arrays `capabilities_required` y `capabilities_minted` válidos conteniendo como máximo `ClockCap` (`HTTP 403 capability_denied` en caso contrario).
   - La ejecución AOT nativa (`/api/lang/native`) está desactivada por defecto salvo que se configure `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
 - **Aislamiento OS Uniforme para VM (`run`) y AOT (`native`)**:
-  - Fail-closed en plataformas no soportadas (requiere Linux `x86_64`; rechaza la ejecución no confiable con `HTTP 503 os_isolation_unavailable` en otros sistemas).
+  - Fail-closed en plataformas no soportadas (requiere Linux `x86_64` o `aarch64`; rechaza la ejecución no confiable con `HTTP 503 os_isolation_unavailable` en otros sistemas).
   - Todos los errores de `getrlimit`/`setrlimit` (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`) y `seccomp-bpf` se propagan en modo fail-closed.
-  - **Cierre de `execve` post-arranque:** el lanzador confiable abre el binario con `O_CLOEXEC` en el FD reservado 250 (`> RLIMIT_NOFILE=64`), bloquea `execve` (59) incondicionalmente en `seccomp-bpf` y solo permite `execveat` (322) para `(fd=250, AT_EMPTY_PATH)`.
+  - **Cierre de `execve` post-arranque:** el lanzador confiable abre el binario con `O_CLOEXEC` en el FD reservado 250 (`> RLIMIT_NOFILE=64`), bloquea `execve` (`59` en `x86_64` / `221` en `aarch64`) incondicionalmente en `seccomp-bpf` y solo permite `execveat` (`322` en `x86_64` / `281` en `aarch64`) para `(fd=250, AT_EMPTY_PATH)`.
   - **Cierre de fuga de sistema de ficheros (`openat`):** namespaces Linux sin privilegios (`CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID`) con rootfs mínimo de solo lectura vía `pivot_root` (`/work` con `noexec,nosuid,nodev`) y/o Landlock LSM (fail-closed si ninguno está disponible), más cgroup v2 `pids.max` por job cuando está delegado.
   - Timeout de 5s matando todo el grupo de procesos (`-pgid` `SIGKILL`), lectura acotada en streaming (256 KiB), directorios temporales `0700`, entorno limpio y límite de 64 KiB de código.
 - **Proxy PetShop de Solo Lectura (`/api/petshop/*`)**:
@@ -37,7 +37,7 @@ Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida 
 # Ejecutar en local (requiere `nokymac` en PATH o NOKYMAC_BIN)
 NOKYMAC_BIN=/ruta/a/nokymac PLAYGROUND_BIND=127.0.0.1:8090 cargo run --release
 
-# O construir la imagen Docker independiente (descarga nokymac v1.1.0 con verificación SHA-256)
+# O construir la imagen Docker multi-arquitectura (amd64/arm64, nokymac v1.1.2 fijado con SHA-256)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```

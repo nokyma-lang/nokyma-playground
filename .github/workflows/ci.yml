@@ -80,11 +80,19 @@ jobs:
             esac
           done
 
+      - name: Verify Dockerfile version & SHA-256 pin matches release
+        run: |
+          set -euo pipefail
+          DOCKER_VER="$(grep -m1 '^ARG NOKYMA_VERSION=' Dockerfile | cut -d= -f2)"
+          test "$DOCKER_VER" = "$NOKYMA_VERSION" || { echo "Dockerfile NOKYMA_VERSION=$DOCKER_VER != CI $NOKYMA_VERSION"; exit 1; }
+          if [ "${{ matrix.arch }}" = "amd64" ]; then
+            DOCKER_SHA="$(grep -m1 '^ARG NOKYMA_SHA256_AMD64=' Dockerfile | cut -d= -f2)"
+          else
+            DOCKER_SHA="$(grep -m1 '^ARG NOKYMA_SHA256_ARM64=' Dockerfile | cut -d= -f2)"
+          fi
+          test "$DOCKER_SHA" = "${{ steps.nokymac.outputs.sha256 }}" || { echo "Dockerfile SHA-256=$DOCKER_SHA != release ${{ steps.nokymac.outputs.sha256 }}"; exit 1; }
+
       - name: Build and smoke-test target-native Docker image
         run: |
-          docker build \
-            --platform linux/${{ matrix.arch }} \
-            --build-arg NOKYMA_SHA256_AMD64="${{ matrix.arch == 'amd64' && steps.nokymac.outputs.sha256 || '' }}" \
-            --build-arg NOKYMA_SHA256_ARM64="${{ matrix.arch == 'arm64' && steps.nokymac.outputs.sha256 || '' }}" \
-            -t nokyma-playground-ci .
+          docker build --platform linux/${{ matrix.arch }} -t nokyma-playground-ci .
           docker run --rm --platform linux/${{ matrix.arch }} nokyma-playground-ci --help

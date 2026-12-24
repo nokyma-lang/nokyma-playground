@@ -303,6 +303,10 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
     #[cfg(target_arch = "aarch64")]
     const AUDIT_ARCH_CURRENT: u32 = 0xc000_00b7; // AUDIT_ARCH_AARCH64
     #[cfg(target_arch = "x86_64")]
+    const SYS_EXECVE: u32 = 59;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_EXECVE: u32 = 221;
+    #[cfg(target_arch = "x86_64")]
     const SYS_EXECVEAT: u32 = 322;
     #[cfg(target_arch = "aarch64")]
     const SYS_EXECVEAT: u32 = 281;
@@ -545,7 +549,7 @@ pub unsafe fn apply_seccomp_untrusted_filter(execveat_fd: Option<i32>) -> io::Re
             code: BPF_JMP | BPF_JEQ | BPF_K,
             jt: 1, // jump over DENY -> ALLOW
             jf: 0,
-            k: 59, // execve
+            k: SYS_EXECVE, // execve (59 on x86_64, 221 on aarch64)
         };
         pos += 1;
     }
