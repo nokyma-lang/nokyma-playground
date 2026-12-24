@@ -16,9 +16,9 @@ Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive w
   - `nokymac inspect --json` must succeed with valid `capabilities_required` and `capabilities_minted` arrays containing at most `ClockCap` (`HTTP 403 capability_denied` otherwise).
   - Native AOT execution (`/api/lang/native`) is disabled by default unless `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1` is set.
 - **Uniform OS Kernel Isolation for BOTH VM (`run`) and AOT (`native`)**:
-  - Fail-closed on unsupported platforms (Linux `x86_64` required; refuses untrusted execution with `HTTP 503 os_isolation_unavailable` elsewhere).
+  - Fail-closed on unsupported platforms (Linux `x86_64` / `aarch64` required; refuses untrusted execution with `HTTP 503 os_isolation_unavailable` elsewhere).
   - All `getrlimit`/`setrlimit` (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`) and `seccomp-bpf` errors propagate fail-closed.
-  - **Closed post-startup `execve`:** trusted launcher opens the binary with `O_CLOEXEC` at reserved FD 250 (`> RLIMIT_NOFILE=64`), denies `execve` (59) unconditionally in `seccomp-bpf`, and permits `execveat` (322) only for `(fd=250, AT_EMPTY_PATH)`.
+  - **Closed post-startup `execve`:** trusted launcher opens the binary with `O_CLOEXEC` at reserved FD 250 (`> RLIMIT_NOFILE=64`), denies `execve` (`59` on `x86_64` / `221` on `aarch64`) unconditionally in `seccomp-bpf`, and permits `execveat` (`322` on `x86_64` / `281` on `aarch64`) only for `(fd=250, AT_EMPTY_PATH)`.
   - **Closed `openat` host-escape gap:** unprivileged Linux namespaces (`CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID`) with minimal read-only `pivot_root` rootfs (`/work` `noexec,nosuid,nodev`) and/or Linux Landlock LSM (fail-closed if neither succeeds), plus optional per-job cgroup v2 `pids.max`.
   - 5s wall-clock timeout killing the entire child process group (`-pgid` `SIGKILL`), streaming bounded stdout/stderr readers (256 KiB cap), isolated `0700` temp dirs, cleared environment, and 64 KiB source limit.
 - **Read-Only PetShop Proxy (`/api/petshop/*`)**:
@@ -37,7 +37,7 @@ Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive w
 # Run locally (requires `nokymac` on PATH or NOKYMAC_BIN)
 NOKYMAC_BIN=/path/to/nokymac PLAYGROUND_BIND=127.0.0.1:8090 PETSHOP_URL=http://127.0.0.1:8080 cargo run --release
 
-# Or build standalone non-root Docker image (fetches pinned nokymac v1.1.0 with SHA-256 verification)
+# Or build standalone non-root multi-arch Docker image (amd64/arm64, pinned nokymac v1.1.2 + SHA-256)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```

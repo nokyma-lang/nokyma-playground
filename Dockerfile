@@ -27,7 +27,7 @@ RUN apt-get update && \
       arm64) NOKYMA_ARCH="aarch64-unknown-linux-gnu"; NOKYMA_SHA256="$NOKYMA_SHA256_ARM64" ;; \
       *) echo "Unsupported target architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac && \
-    test -n "$NOKYMA_SHA256" || (echo "Missing pinned SHA-256 for $TARGETARCH; set NOKYMA_SHA256_ARM64 after publishing the ARM64 release" >&2; exit 1) && \
+    test -n "$NOKYMA_SHA256" || (echo "Missing pinned SHA-256 for $TARGETARCH" >&2; exit 1) && \
     ARCHIVE="nokymac-${NOKYMA_VERSION}-${NOKYMA_ARCH}.tar.gz" && \
     URL="https://github.com/nokyma-lang/nokyma/releases/download/${NOKYMA_VERSION}/${ARCHIVE}" && \
     curl -fsSL "$URL" -o /tmp/nokymac.tar.gz && \

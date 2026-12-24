@@ -34,7 +34,7 @@ Before any `/api/lang/run` or `/api/lang/native` execution, `sandbox::audit_capa
 Both **`run` (Bytecode VM)** and **`native` (compiled AOT ELF)** execute under the **exact same** `IsolationProfile::UntrustedJob` kernel sandbox.
 
 ### 3.1 Fail-Closed Platform & Resource Limits
-- **Platform gate:** Untrusted execution is supported **only on Linux `x86_64`**. Non-Linux or non-`x86_64` hosts fail closed (`HTTP 503 os_isolation_unavailable`, `io::ErrorKind::Unsupported`) and never silently no-op.
+- **Platform gate:** Untrusted execution is supported **only on Linux `x86_64` and `aarch64`**. Other platforms fail closed (`HTTP 503 os_isolation_unavailable`, `io::ErrorKind::Unsupported`) and never silently no-op.
 - **Resource limits (`setrlimit`):** `RLIMIT_CPU` (4s/5s), `RLIMIT_AS` (512 MiB), `RLIMIT_FSIZE` (4 MiB), and `RLIMIT_NOFILE` (64) are clamped against current hard limits via `getrlimit` and applied via `setrlimit`. Every error is propagated over an `O_CLOEXEC` status pipe — any failure aborts execution before `exec`.
 - **Wall-clock & output caps:** Parent enforces wall-clock timeout by sending `SIGKILL` to the entire child process group (`-pgid`) and streams stdout/stderr concurrently with a hard 256 KiB cap per stream.
 
@@ -42,8 +42,8 @@ Both **`run` (Bytecode VM)** and **`native` (compiled AOT ELF)** execute under t
 - Before entering the sandbox, the trusted launcher opens the target binary (`nokymac` or `prog_native`) with `O_RDONLY | O_CLOEXEC` and duplicates it to reserved high descriptor `EXEC_FD = 250`.
 - `RLIMIT_NOFILE` is capped at `64` (`< 250`).
 - `PR_SET_NO_NEW_PRIVS` and a default-deny (`EPERM`) `seccomp-bpf` allowlist are installed:
-  - `execve` (syscall 59) is **unconditionally denied** (`EPERM`).
-  - `execveat` (syscall 322) is permitted **only** when `arg0 == 250` (`EXEC_FD`) **and** `arg4 == AT_EMPTY_PATH (0x1000)`.
+  - `execve` (syscall `59` on `x86_64`, `221` on `aarch64`) is **unconditionally denied** (`EPERM`).
+  - `execveat` (syscall `322` on `x86_64`, `281` on `aarch64`) is permitted **only** when `arg0 == 250` (`EXEC_FD`) **and** `arg4 == AT_EMPTY_PATH (0x1000)`.
   - `fork`, `vfork`, `clone`, `clone3`, all socket/network syscalls (`socket`, `connect`, `bind`, `listen`, `accept`, `sendto`, `recvfrom`, `socketpair`), and all privilege/mount/namespace syscalls (`ptrace`, `mount`, `umount2`, `pivot_root`, `chroot`, `setuid`, `setgid`, `unshare`, `setns`) are **denied by default (`EPERM`)**.
 - The launcher invokes `execveat(250, "", argv, envp, AT_EMPTY_PATH)`. Upon success, the kernel atomically closes FD 250 (`O_CLOEXEC`). Because `RLIMIT_NOFILE = 64 < 250`, the untrusted process can never allocate FD 250 again, permanently closing post-startup `execve`/`execveat`.
 
