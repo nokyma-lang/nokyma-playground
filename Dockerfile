@@ -35,6 +35,7 @@ RUN apt-get update && \
     mkdir -p /tmp/nokyma-pkg && \
     tar -xzf /tmp/nokymac.tar.gz -C /tmp/nokyma-pkg && \
     install -m 0755 /tmp/nokyma-pkg/nokymac /usr/local/bin/nokymac && \
+    if [ -f /tmp/nokyma-pkg/libnokyma_rt_cabi.a ]; then install -m 0644 /tmp/nokyma-pkg/libnokyma_rt_cabi.a /usr/local/lib/libnokyma_rt_cabi.a; fi && \
     rm -rf /tmp/nokymac.tar.gz /tmp/nokyma-pkg && \
     groupadd --system nokyma && \
     useradd --system --gid nokyma --create-home --home-dir /home/nokyma nokyma
