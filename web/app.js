@@ -179,7 +179,8 @@
     tbody.innerHTML = "";
     for (const pet of pets) {
       const id = pet.id || pet._id || "";
-      let priceHtml = escHtml(fmt.format(Number(pet.price || 0)));
+      const cents = Number(pet.price_cents ?? Math.round(Number(pet.price || 0) * 100));
+      let priceHtml = escHtml(fmt.format(cents / 100));
       if (state.quoteSupported && id) {
         const q = await petshopFetch(
           "GET",
@@ -208,7 +209,7 @@
         document.getElementById("pet-id").value = id;
         document.getElementById("pet-name").value = pet.name || "";
         document.getElementById("pet-category").value = pet.category || "";
-        document.getElementById("pet-price").value = String(pet.price ?? "");
+        document.getElementById("pet-price").value = String(cents);
         document.getElementById("pet-status").value = pet.status || "available";
       });
       tr.querySelector("[data-del]").addEventListener("click", async () => {
@@ -244,7 +245,7 @@
     if (category !== "") payload.category = category;
     if (priceRaw !== "") {
       const n = Number(priceRaw);
-      payload.price = Number.isNaN(n) ? priceRaw : n;
+      payload.price_cents = Number.isNaN(n) ? priceRaw : Math.round(n);
     }
     payload.status = status;
     return { id, payload };
