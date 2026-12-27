@@ -1,5 +1,5 @@
 // title: Sum types, generic Outcome[T, E] and pattern matching
-// description: Generic algebraic data types with exhaustive match and safe division without exceptions (Result[T, E] is predeclared post-v1.1.2).
+// description: Generic algebraic data types with exhaustive match and safe division without exceptions (Result[T, E] is predeclared v1.2.0+).
 type Outcome[T, E] = Ok(T) | Err(E)
 
 fn safe_div(a: Int, b: Int) -> Outcome[Int, String] {

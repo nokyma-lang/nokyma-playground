@@ -37,7 +37,7 @@ Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida 
 # Ejecutar en local (requiere `nokymac` en PATH o NOKYMAC_BIN)
 NOKYMAC_BIN=/ruta/a/nokymac PLAYGROUND_BIND=127.0.0.1:8090 cargo run --release
 
-# O construir la imagen Docker multi-arquitectura (amd64/arm64, nokymac v1.1.2 fijado con SHA-256)
+# O construir la imagen Docker multi-arquitectura (amd64/arm64, nokymac v1.2.0 fijado con SHA-256)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```
