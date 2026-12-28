@@ -1,5 +1,5 @@
 // title: Result ADT & ? propagation
-// description: Early-return error propagation with ? — zero exceptions, zero hidden panics (post-v1.1.2 predeclares generic Result[T, E] + ?).
+// description: Early-return error propagation with ? — zero exceptions, zero hidden panics (v1.2.0+ predeclares generic Result[T, E] + ?).
 type IntOutcome = Ok(Int) | Err(String)
 
 fn parse_positive(raw: String) -> IntOutcome {
