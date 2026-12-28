@@ -451,4 +451,14 @@ mod tests {
         handle.shutdown();
         let _ = up_thread.join();
     }
+
+    #[test]
+    fn test_nokyma_doc_portal_served_at_docs_route() {
+        let (ct, bytes) =
+            assets::load_static_asset("/docs/", None).expect("/docs/ must resolve to docs.html");
+        assert!(ct.starts_with("text/html"));
+        let html = String::from_utf8_lossy(&bytes);
+        assert!(html.contains("nokyma-doc"));
+        assert!(html.contains("Open in Playground"));
+    }
 }

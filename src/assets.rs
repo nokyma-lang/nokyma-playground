@@ -88,6 +88,18 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "19_for_loops_newtypes_ufcs",
         raw: include_str!("../snippets/19_for_loops_newtypes_ufcs.nk"),
     },
+    SnippetDef {
+        id: "20_aot_closures_and_pipelines",
+        raw: include_str!("../snippets/20_aot_closures_and_pipelines.nk"),
+    },
+    SnippetDef {
+        id: "21_a2a_http_and_discovery",
+        raw: include_str!("../snippets/21_a2a_http_and_discovery.nk"),
+    },
+    SnippetDef {
+        id: "22_scaffolding_and_contracts",
+        raw: include_str!("../snippets/22_scaffolding_and_contracts.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.
@@ -121,6 +133,7 @@ pub fn load_static_asset(
 ) -> Option<(&'static str, Vec<u8>)> {
     let rel = match req_path {
         "/" | "/index.html" => "index.html",
+        "/docs" | "/docs/" | "/docs/index.html" => "docs.html",
         p => p.trim_start_matches('/'),
     };
     if rel.is_empty() || rel.contains("..") || rel.contains('\\') || rel.contains('/') {
@@ -149,6 +162,7 @@ pub fn load_static_asset(
 
     let embedded: Option<&[u8]> = match rel {
         "index.html" => Some(include_bytes!("../web/index.html")),
+        "docs.html" => Some(include_bytes!("../web/docs.html")),
         "app.css" => Some(include_bytes!("../web/app.css")),
         "i18n.js" => Some(include_bytes!("../web/i18n.js")),
         "app.js" => Some(include_bytes!("../web/app.js")),
