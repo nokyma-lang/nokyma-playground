@@ -1,0 +1,27 @@
+// title: 18. String Interpolation & Zero Silent Traps (v1.5)
+// description: Typed "{expr}" interpolation, JSON literal preservation, {{}} escapes, and must_use immutability.
+
+struct Pet {
+    name: String,
+    age: Int
+}
+
+fn main() -> Int {
+    let pet = Pet { name: "Luna", age: 3 }
+
+    // Typed string interpolation (compile-time checked, no silent `${...}` traps)
+    let summary = "Pet {pet.name} is {pet.age} years old"
+    print(summary)
+
+    // Double braces escape cleanly while nested JSON literals remain untouched
+    let escaped = "Template syntax: {{pet.name}}"
+    print(escaped)
+    let payload = "{\"pet\":\"Luna\",\"meta\":{\"vaccinated\":true}}"
+    assert(json_valid(payload), "JSON payload stays valid")
+
+    // Pure map_set / list_push returns MUST be used (discarding is a compile-time error)
+    let stats: Map[String, Int] = map_set(map_new(), "visits", 4)
+    let count = stats.len()
+    print("Visits recorded: {count}")
+    return 0
+}

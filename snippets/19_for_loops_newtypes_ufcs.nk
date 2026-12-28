@@ -1,0 +1,37 @@
+// title: 19. For Loops, Newtypes, UFCS & Named Args (v1.5)
+// description: Edition 2027 ergonomic syntax: for ranges/lists/maps, nominal newtype, UFCS, and named/default args.
+
+newtype OwnerId = String
+newtype PetId = String
+
+fn format_badge(owner: OwnerId, pet: PetId, prefix: String = "TAG", sep: String = ":") -> String {
+    return "{prefix}{sep}{owner.value}->{pet.value}"
+}
+
+fn main() -> Int {
+    // 1. Nominal newtypes prevent accidental ID swaps at compile time
+    let oid = OwnerId("usr_01")
+    let pid = PetId("pet_99")
+    print(format_badge(oid, pid))
+    print(format_badge(oid, pid, sep: " | ", prefix: "VIP"))
+
+    // 2. Canonical for loops (ranges, lists, and maps)
+    let mut sum = 0
+    for i in 1..=5 {
+        sum = sum + i
+    }
+    print("Sum 1..=5 = {sum}")
+
+    let names: List[String] = ["  luna ", " max ", " kiwi "]
+    for raw in names {
+        let clean = raw.trim().to_upper()
+        let len = clean.len()
+        print("Pet: {clean} (len={len})")
+    }
+
+    let scores = map_new().set("luna", 95).set("max", 88)
+    for (k, v) in scores {
+        print("Score[{k}] = {v}")
+    }
+    return 0
+}
