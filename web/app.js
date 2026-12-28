@@ -614,9 +614,20 @@
         snippetSelect.appendChild(opt);
       }
       if (state.snippets.length > 0) {
-        editor.value = state.snippets[0].source;
-        document.getElementById("snippet-desc").textContent = state.snippets[0].description;
+        const params = new URLSearchParams(window.location.search);
+        const requestedSnippet = params.get("snippet");
+        const initial =
+          (requestedSnippet && state.snippets.find((x) => x.id === requestedSnippet)) ||
+          state.snippets[0];
+        snippetSelect.value = initial.id;
+        editor.value = initial.source;
+        document.getElementById("snippet-desc").textContent = initial.description;
         updateGutter();
+        const requestedTab = params.get("tab");
+        if (requestedTab) {
+          const btn = document.querySelector(`.tab-btn[data-tab="${requestedTab}"]`);
+          if (btn) btn.click();
+        }
       }
       const dot = document.getElementById("petshop-dot");
       const statusText = document.getElementById("petshop-status-text");

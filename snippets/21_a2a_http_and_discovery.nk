@@ -1,0 +1,37 @@
+// title: 21. A2A Discovery & Fail-Closed Macaroon Negotiation (v1.6)
+// description: Verify Ed25519-signed A2A Agent Cards and negotiate scoped ADT Caveat Macaroons with std/a2a.nk.
+
+import "std/a2a.nk"
+
+fn main() -> Int {
+    // 1. Construct a verified DiscoveredAgent record (normally fetched via a2a_discover(net, url, pubkey))
+    let agent = DiscoveredAgent {
+        name: "billing-agent",
+        version: "1.6.0",
+        url: "https://billing.agents.local",
+        contract_sha256: sha256("billing-contract-v1"),
+        pubkey_hex: "demo-pubkey",
+        raw_card_json: "{}"
+    }
+
+    // 2. Negotiate a fail-closed attenuated Macaroon bound to POST /a2a/tasks/send
+    let root_key = "a2a-shared-root-key-32-bytes-ok!"
+    let tok = a2a_negotiate_macaroon(root_key, "tok-billing-01", agent, "POST", "/a2a/tasks", 1700000060000)
+
+    let ok_res = a2a_verify_macaroon(root_key, tok, "billing.agents.local", "POST", "/a2a/tasks/send", "NetCap", 1700000010000)
+    let allowed = match ok_res {
+        Result::Ok(v) => v,
+        Result::Err(_) => false
+    }
+    assert(allowed, "attenuated A2A macaroon accepted for POST /a2a/tasks/send")
+
+    // 3. Method escalation (DELETE) fails closed
+    let bad_res = a2a_verify_macaroon(root_key, tok, "billing.agents.local", "DELETE", "/a2a/tasks/send", "NetCap", 1700000010000)
+    let denied = match bad_res {
+        Result::Ok(_) => false,
+        Result::Err(_) => true
+    }
+    assert(denied, "method escalation rejected fail-closed")
+    print("A2A agent '{agent.name}' v{agent.version} macaroon verified!")
+    return 0
+}

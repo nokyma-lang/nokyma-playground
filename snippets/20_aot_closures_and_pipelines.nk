@@ -1,0 +1,31 @@
+// title: 20. AOT Closures, Pipelines & Higher-Order Functions (v1.6)
+// description: First-class closures with captured state, |> pipelines, and for-loop aggregation across VM and C11 AOT.
+
+fn apply_all(xs: List[Int], f: Fn(Int) -> Int) -> List[Int] {
+    let mut out: List[Int] = []
+    for x in xs {
+        out.push(f(x))
+    }
+    return out
+}
+
+fn sum_list(xs: List[Int]) -> Int {
+    let mut acc = 0
+    for x in xs {
+        acc = acc + x
+    }
+    return acc
+}
+
+fn main() -> Int {
+    let factor = 3
+    let offset = 1
+    let transform = (n: Int) => n * factor + offset
+
+    let nums: List[Int] = [1, 2, 3, 4, 5]
+    let scaled = apply_all(nums, transform)
+    let total = scaled |> sum_list()
+    assert(total == 50, "(4+7+10+13+16) = 50")
+    print("Pipeline total = {total}")
+    return 0
+}

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>nokyma-doc — Interactive API &amp; Language Reference (v1.6.0)</title>
+  <link rel="icon" href="/logo.jpeg" />
+  <link rel="stylesheet" href="/app.css" />
+  <style>
+    .docs-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+    .docs-search { width: 100%; max-width: 380px; padding: 0.65rem 0.9rem; border-radius: 10px; border: 1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.45); color: inherit; font-size: 0.95rem; }
+    .docs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+    .doc-card { background: rgba(30,41,59,0.55); border: 1px solid rgba(148,163,184,0.2); border-radius: 14px; padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: 0.6rem; }
+    .doc-card h3 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .doc-badge { font-size: 0.72rem; padding: 0.18rem 0.5rem; border-radius: 999px; background: rgba(56,189,248,0.18); color: #38bdf8; font-weight: 600; }
+    .doc-card p { margin: 0; font-size: 0.88rem; opacity: 0.88; line-height: 1.45; }
+    .doc-sigs { margin: 0.2rem 0 0; padding: 0.65rem 0.8rem; border-radius: 8px; background: rgba(2,6,23,0.6); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; overflow-x: auto; white-space: pre; }
+    .doc-actions { margin-top: auto; padding-top: 0.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .btn-open-pg { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0.8rem; border-radius: 8px; background: #0284c7; color: #fff; text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    .btn-open-pg:hover { background: #0369a1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/logo.jpeg" alt="Nokyma" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.12);" />
+      <div>
+        <h1>nokyma-doc (v1.6.0)</h1>
+        <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 Guide</span>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <a class="btn btn-ghost" href="/">← Back to Playground</a>
+      <a class="btn btn-primary" href="/?tab=lab&amp;snippet=19_for_loops_newtypes_ufcs">Open Language Lab</a>
+    </div>
+  </header>
+
+  <main class="container" style="padding-top:1.5rem;padding-bottom:3rem;">
+    <section class="docs-hero">
+      <div>
+        <h2 style="margin:0 0 0.25rem;">Interactive Standard Library &amp; Agent API Portal</h2>
+        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · Click <strong>Open in Playground</strong> on any module to run live.</p>
+      </div>
+      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. a2a, for, newtype, mcp)..." aria-label="Filter docs" />
+    </section>
+
+    <div id="docs-grid" class="docs-grid">
+      <article class="doc-card" data-tags="edition 2027 for loops newtype ufcs named default args syntax">
+        <h3><span>Edition 2027 Syntax</span><span class="doc-badge">v1.5+</span></h3>
+        <p>Canonical <code>for</code> loops (ranges, lists, maps), nominal <code>newtype</code>, type-prefixed UFCS, named &amp; default arguments, and unified <code>x: borrow T</code> modifiers.</p>
+        <pre class="doc-sigs">newtype UserId = String
+for i in 0..=10 { ... }
+for (k, v) in m { ... }
+"  hi  ".trim().to_upper()
+greet("Luna", suffix: "!")</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=19_for_loops_newtypes_ufcs">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="string interpolation json must_use diagnostics gbnf">
+        <h3><span>Zero Silent Traps &amp; Interpolation</span><span class="doc-badge">v1.5+</span></h3>
+        <p>Typed <code>"{expr}"</code> string interpolation, <code>{{}}</code> escapes, nested JSON preservation, <code>must_use</code> on pure calls, and <code>nokymac grammar --gbnf</code>.</p>
+        <pre class="doc-sigs">let msg = "Pet {pet.name} ({pet.age})"
+let m = map_set(map_new(), "k", 1)
+// CLI: nokymac grammar --gbnf</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=18_string_interpolation_and_diagnostics">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="std/a2a.nk a2a_discover macaroon signcap ed25519 replay">
+        <h3><span>std/a2a.nk</span><span class="doc-badge">A2A v0.2+</span></h3>
+        <p>Ed25519 <code>SignCap</code> envelopes, TTL-pruned replay guard, fail-closed ADT <code>Caveat</code> Macaroons, and live <code>a2a_discover()</code> + <code>a2a_negotiate_macaroon()</code>.</p>
+        <pre class="doc-sigs">fn a2a_discover(net: borrow NetCap, base_url: String, pubkey: String) -> Result[DiscoveredAgent, String]
+fn a2a_negotiate_macaroon(key: String, id: String, agent: DiscoveredAgent, method: String, path: String, exp_ms: Int) -> MacaroonToken</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=21_a2a_http_and_discovery">▶ Open in Playground</a>
+          <a class="btn-open-pg" style="background:#334155;" href="/?tab=lab&amp;snippet=16_a2a_macaroons_security">Macaroons Demo</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="std/mcp.nk mcp-serve http agent-card json-rpc tools">
+        <h3><span>std/mcp.nk &amp; Streamable HTTP</span><span class="doc-badge">MCP + A2A</span></h3>
+        <p>Zero-boilerplate MCP JSON-RPC 2.0 over stdio or HTTP (<code>POST /mcp</code>, <code>GET /.well-known/agent.json</code>, <code>POST /a2a/tasks/send</code>) with typed <code>json_decode[T]</code>.</p>
+        <pre class="doc-sigs">nokymac mcp-serve app.nk --http :8085
+nokymac agent-card app.nk --url https://...
+nokymac impact app.nk --symbol fn_name --json</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=17_contracts_mcp_json_decode">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="closures pipelines aot c11 higher-order functions">
+        <h3><span>Closures, Pipelines &amp; C11 AOT</span><span class="doc-badge">4 Backends</span></h3>
+        <p>First-class closures with captured environments, <code>|&gt;</code> pipelines, 16-byte compact <code>Value</code>, and native C11 AOT (<code>-O3</code>) parity.</p>
+        <pre class="doc-sigs">let f = (x: Int) =&gt; x * factor + 1
+let total = xs |&gt; sum_list()</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=20_aot_closures_and_pipelines">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="nokymac new scaffolding contracts requires ensures where refinements">
+        <h3><span>Scaffolding &amp; Contracts</span><span class="doc-badge">v1.6</span></h3>
+        <p>Generate verified projects in one command with <code>nokymac new &lt;mcp-tool|a2a-agent|api-service&gt;</code>, Liskov <code>requires</code>/<code>ensures</code>, and <code>where</code> refinements.</p>
+        <pre class="doc-sigs">nokymac new mcp-tool my_tool
+nokymac new a2a-agent my_agent
+nokymac new api-service my_api</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=22_scaffolding_and_contracts">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="std/result.nk std/option.nk try propagation error handling">
+        <h3><span>std/result.nk &amp; std/option.nk</span><span class="doc-badge">Core Stdlib</span></h3>
+        <p>Explicit <code>Result[T, E]</code> and <code>Option[T]</code> sum types with early-propagation <code>?</code>, <code>err_context</code>, and exhaustive <code>match</code> checking.</p>
+        <pre class="doc-sigs">Result::Ok(v) | Result::Err(e)
+Option::Some(v) | Option::None
+let val = parse_item(raw)?</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=13_result_try_propagation">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="std/concurrency.nk channels spawn sync share-nothing">
+        <h3><span>std/concurrency.nk</span><span class="doc-badge">Share-Nothing</span></h3>
+        <p>Structured <code>sync { spawn ... }</code> concurrency with typed <code>Channel[T]</code>, cancellation propagation, and compile-time prohibition of shared-borrow captures.</p>
+        <pre class="doc-sigs">let ch: Channel[Int] = channel(8)
+sync { spawn worker(ch) }</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=15_concurrency_channels">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="i18n money dates locales cldr std/validation.nk">
+        <h3><span>Global i18n, Money &amp; Validation</span><span class="doc-badge">8 Languages</span></h3>
+        <p>Zero-dependency <code>nokyma-i18n</code> (13 CLDR locales, exact ISO 4217 <code>Money</code>, 22 IANA timezones) and localized HTTP 400 validation errors via <code>std/validation.nk</code>.</p>
+        <pre class="doc-sigs">let price = money_from_minor(1999, "EUR")
+money_format(price, "es-ES")</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=12_i18n_money_dates">▶ Open in Playground</a>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <script>
+    const input = document.getElementById("doc-filter");
+    const cards = Array.from(document.querySelectorAll(".doc-card"));
+    input.addEventListener("input", () => {
+      const q = input.value.trim().toLowerCase();
+      cards.forEach((c) => {
+        const hay = (c.dataset.tags + " " + c.textContent).toLowerCase();
+        c.style.display = !q || hay.includes(q) ? "" : "none";
+      });
+    });
+  </script>
+</body>
+</html>
