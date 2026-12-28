@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 env:
-  NOKYMA_VERSION: "v1.2.0"
+  NOKYMA_VERSION: "v1.4.0"
 
 jobs:
   build-and-test:
