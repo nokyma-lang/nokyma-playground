@@ -1,0 +1,46 @@
+// title: 16 · A2A SignCap & Fail-Closed Macaroons
+// description: Opaque SignCap Ed25519 signing, TTL-pruned replay guard, and fail-closed ADT Caveat Macaroons (v1.4.0).
+
+import "std/a2a.nk"
+
+fn main() -> Int {
+    // 1. Opaque SignCap: private seed never leaves the capability handle
+    let signer = sign_cap_from_seed("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")
+    let pub_hex = sign_cap_public_key(signer)
+    let trusted = map_new() |> map_set("agent-planner", pub_hex)
+
+    let clk = clock_fixed(1700000000000)
+    let rng = rand_seeded(42)
+
+    // 2. Seal & verify an A2A envelope with in_reply_to, seq, and schema_sha256
+    let env = a2a_seal(
+        clk, rng, signer,
+        "agent-planner", "agent-executor", 60000,
+        "trace-001", "msg-root", 1,
+        "task.dispatch", "sha256-order-v1",
+        "{\"action\":\"adopt\",\"pet\":\"luna\"}"
+    )
+    let wire = json_encode(env)
+    let seen0: Map[String, Int] = map_new()
+    let verified = match a2a_verify(clk, wire, "agent-executor", trusted, seen0) {
+        Result::Ok(v) => v.envelope.iss + " -> " + v.envelope.aud + " (seq=" + to_string(v.envelope.seq) + ")",
+        Result::Err(e) => "ERROR: " + e
+    }
+    print("A2A Verified: " + verified)
+
+    // 3. Type-safe ADT Caveat Macaroon attenuation (length-prefixed HMAC + fail-closed)
+    let root_key = "demo-root-macaroon-key-32-bytes!"
+    let root_tok = a2a_mint_macaroon(root_key, "tok-42", "https://api.petshop.internal")
+    let tok = root_tok
+        |> a2a_attenuate_caveat(Caveat::Host("api.petshop.internal"))
+        |> a2a_attenuate_caveat(Caveat::Method("GET"))
+        |> a2a_attenuate_caveat(Caveat::PathPrefix("/pets"))
+        |> a2a_attenuate_caveat(Caveat::ExpiresAt(1700000060000))
+
+    let ok_get = a2a_verify_macaroon(root_key, tok, "api.petshop.internal", "GET", "/pets/luna", "NetCap", 1700000010000)
+    let bad_del = a2a_verify_macaroon(root_key, tok, "api.petshop.internal", "DELETE", "/pets/luna", "NetCap", 1700000010000)
+
+    print("GET /pets/luna: " + to_string(ok_get))
+    print("DELETE /pets/luna: " + to_string(bad_del))
+    return 0
+}

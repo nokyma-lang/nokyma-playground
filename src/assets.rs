@@ -72,6 +72,14 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "15_concurrency_channels",
         raw: include_str!("../snippets/15_concurrency_channels.nk"),
     },
+    SnippetDef {
+        id: "16_a2a_macaroons_security",
+        raw: include_str!("../snippets/16_a2a_macaroons_security.nk"),
+    },
+    SnippetDef {
+        id: "17_contracts_mcp_json_decode",
+        raw: include_str!("../snippets/17_contracts_mcp_json_decode.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.

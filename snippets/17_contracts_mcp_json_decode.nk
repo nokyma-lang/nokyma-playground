@@ -1,0 +1,37 @@
+// title: 17 · Typed json_decode[T], Refinements & Contracts
+// description: Zero-boilerplate typed JSON decoding with non-aborting `where` refinements and MCP-ready structs.
+
+type PetAge = Int where value >= 0 and value <= 30
+
+struct AdoptionRequest {
+    pet_name: String,
+    age: PetAge,
+    urgent: Bool
+}
+
+fn evaluate_adoption(req: AdoptionRequest) -> String
+    requires req.pet_name.length > 0
+{
+    if req.urgent {
+        return "PRIORITY adoption queued for " + req.pet_name + " (age " + to_string(req.age) + ")"
+    }
+    return "Standard adoption queued for " + req.pet_name + " (age " + to_string(req.age) + ")"
+}
+
+fn main() -> Int {
+    let valid_json = "{\"pet_name\":\"Luna\",\"age\":3,\"urgent\":true}"
+    let invalid_json = "{\"pet_name\":\"Oldie\",\"age\":99,\"urgent\":false}"
+
+    let ok_msg = match json_decode[AdoptionRequest](valid_json) {
+        Result::Ok(req) => evaluate_adoption(req),
+        Result::Err(err) => "Decode error: " + err.message
+    }
+    let err_msg = match json_decode[AdoptionRequest](invalid_json) {
+        Result::Ok(req) => evaluate_adoption(req),
+        Result::Err(err) => "Refinement rejected: " + err.message
+    }
+
+    print(ok_msg)
+    print(err_msg)
+    return 0
+}
