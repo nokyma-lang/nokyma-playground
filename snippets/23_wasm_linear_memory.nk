@@ -1,0 +1,34 @@
+// title: 23. WASM Linear Memory (String, List & Struct)
+// description: Compile pure String, List, and struct logic to standalone WebAssembly 1.0 MVP (`nokymac build --target wasm`) with deterministic linear memory and fuel metering (v2.0.0).
+
+struct Item {
+    label: String,
+    qty: Int,
+}
+
+fn summarize(item: Item) -> String {
+    return item.label + " x" + to_string(item.qty)
+}
+
+fn sum_batch(nums: List[Int]) -> Int {
+    let mut total = 0
+    let mut i = 0
+    while i < nums.length {
+        total = total + nums[i]
+        i = i + 1
+    }
+    return total
+}
+
+fn main() -> Int {
+    let mut nums = [10, 20, 30]
+    nums.push(40)
+    let item = Item { label: "nokyma-wasm", qty: 4 }
+    assert(item.label == "nokyma-wasm", "string equality in linear memory")
+    assert(item.label.length == 11, "string length header")
+    assert(nums.length == 4, "list dynamic growth")
+    let total = sum_batch(nums)
+    assert(total == 100, "list sum == 100")
+    print(summarize(item) + " -> " + to_string(total))
+    return total
+}

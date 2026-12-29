@@ -1,0 +1,26 @@
+// title: 24. Canonical AST JSON & Structural Patching
+// description: Zero-syntax-error edits for AI agents via `nokymac ast --json`, `nokymac patch --ops`, and MCP tools `nokyma_ast` / `nokyma_patch_ops` (v2.0.0).
+
+struct Quote {
+    cents: Int,
+    currency: String,
+}
+
+fn apply_discount(q: Quote, bps: Int) -> Int
+    requires bps >= 0 and bps <= 10000
+    ensures result >= 0
+{
+    return q.cents - (q.cents * bps) / 10000
+}
+
+fn main() -> Int {
+    // Agents inspect canonical AST JSON before editing:
+    //   nokymac ast --json 24_ast_and_structural_patch.nk
+    // Agents apply typed structural ops with atomic rollback on error:
+    //   nokymac patch file.nk --ops-json '[{"op":"rename_fn","from":"apply_discount","to":"net_price"}]'
+    let q = Quote { cents: 10000, currency: "EUR" }
+    let net = apply_discount(q, 1500)
+    assert(net == 8500, "15% discount on 100.00 EUR = 85.00 EUR")
+    print("net=" + to_string(net) + " " + q.currency)
+    return net
+}

@@ -15,9 +15,9 @@ RUN cargo build --release
 FROM debian:bookworm-slim AS runtime
 
 ARG TARGETARCH
-ARG NOKYMA_VERSION=v1.6.0
-ARG NOKYMA_SHA256_AMD64=e2a2482c6b9605a03d45afaf80b1531b9e5f30eb9f8dc69f340630f842a2106f
-ARG NOKYMA_SHA256_ARM64=de8f0812526157baa550e19a04cb5825c14905eafdb893268268a5177307d1cd
+ARG NOKYMA_VERSION=v2.0.0
+ARG NOKYMA_SHA256_AMD64=b1ed950e08ed65d8b6ae63b357d405beb9a5f329e7d047a76b0a6c80f3b28480
+ARG NOKYMA_SHA256_ARM64=7980e68e76789b5d659a0d374de8ec2c4c7d2cefc5364e90125b65abc12b891e
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev && \
