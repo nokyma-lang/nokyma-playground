@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nokyma-doc — Interactive API &amp; Language Reference (v1.6.0)</title>
+  <title>nokyma-doc — Interactive API &amp; Language Reference (v2.0.0)</title>
   <link rel="icon" href="/logo.jpeg" />
   <link rel="stylesheet" href="/app.css" />
   <style>
@@ -25,7 +25,7 @@
     <div class="brand">
       <img src="/logo.jpeg" alt="Nokyma" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.12);" />
       <div>
-        <h1>nokyma-doc (v1.6.0)</h1>
+        <h1>nokyma-doc (v2.0.0)</h1>
         <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 Guide</span>
       </div>
     </div>
@@ -39,12 +39,34 @@
     <section class="docs-hero">
       <div>
         <h2 style="margin:0 0 0.25rem;">Interactive Standard Library &amp; Agent API Portal</h2>
-        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · Click <strong>Open in Playground</strong> on any module to run live.</p>
+        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · 4 consolidated backends (<code>bytecode_vm</code>, <code>c_aot</code>, <code>rust_emit</code>, <code>wasm</code>) · Click <strong>Open in Playground</strong> on any module to run live.</p>
       </div>
-      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. a2a, for, newtype, mcp)..." aria-label="Filter docs" />
+      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. ast, patch, wasm, a2a, mcp)..." aria-label="Filter docs" />
     </section>
 
     <div id="docs-grid" class="docs-grid">
+      <article class="doc-card" data-tags="ast json patch structural mcp nokyma_ast nokyma_patch_ops rollback v2.0">
+        <h3><span>Canonical AST JSON &amp; Structural Patching</span><span class="doc-badge">v2.0</span></h3>
+        <p>Zero-syntax-error edits for AI agents via deterministic <code>nokyma.ast.v1</code> JSON, typed structural ops (<code>rename_fn</code>, <code>add_param</code>, <code>add_contract</code>, <code>add_field</code>, <code>replace_fn</code>, <code>add_decl</code>, <code>remove_decl</code>), and atomic fail-closed rollback.</p>
+        <pre class="doc-sigs">nokymac ast --json app.nk
+nokymac patch app.nk --ops ops.json --json
+// MCP: nokyma_ast, nokyma_patch_ops</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=24_ast_and_structural_patch">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="wasm linear memory string list struct bump allocator backends ir_vm v2.0">
+        <h3><span>WASM Linear Memory &amp; 4 Backends</span><span class="doc-badge">v2.0</span></h3>
+        <p>Standalone WebAssembly 1.0 MVP emitter with linear memory (4..256 pages), bump allocator, <code>String</code>/<code>List</code>/<code>struct</code> support, and fuel metering. Legacy <code>ir_vm</code> retired and unified into <code>bytecode_vm</code>.</p>
+        <pre class="doc-sigs">nokymac build --target wasm -o app.wasm app.nk
+nokymac backends --json
+// Active: bytecode_vm, c_aot, rust_emit, wasm</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=23_wasm_linear_memory">▶ Open in Playground</a>
+        </div>
+      </article>
+
       <article class="doc-card" data-tags="edition 2027 for loops newtype ufcs named default args syntax">
         <h3><span>Edition 2027 Syntax</span><span class="doc-badge">v1.5+</span></h3>
         <p>Canonical <code>for</code> loops (ranges, lists, maps), nominal <code>newtype</code>, type-prefixed UFCS, named &amp; default arguments, and unified <code>x: borrow T</code> modifiers.</p>
