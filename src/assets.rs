@@ -100,6 +100,14 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "22_scaffolding_and_contracts",
         raw: include_str!("../snippets/22_scaffolding_and_contracts.nk"),
     },
+    SnippetDef {
+        id: "23_wasm_linear_memory",
+        raw: include_str!("../snippets/23_wasm_linear_memory.nk"),
+    },
+    SnippetDef {
+        id: "24_ast_and_structural_patch",
+        raw: include_str!("../snippets/24_ast_and_structural_patch.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.
