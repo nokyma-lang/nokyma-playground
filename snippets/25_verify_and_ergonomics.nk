@@ -1,0 +1,37 @@
+// title: 25 · v2.4 AI-First Ergonomics & nokymac verify
+// description: 1-arg assert, unqualified Ok/Err/Some/None, Map/List UFCS, and single-turn nokymac verify.
+
+fn lookup_discount(tier: String) -> Option[Int] {
+    let mut rates: Map[String, Int] = map_new()
+    rates = rates.set("vip", 20)
+    rates = rates.set("pro", 10)
+    if rates.has(tier) {
+        return Some(rates.get_or(tier, 0))
+    }
+    return None
+}
+
+fn price_after_discount(cents: Int, tier: String) -> Result[Int, String] {
+    if cents <= 0 {
+        return Err("price must be positive")
+    }
+    let pct = match lookup_discount(tier) {
+        Some(v) => v,
+        None => 0
+    }
+    return Ok(cents - (cents * pct) / 100)
+}
+
+fn main() -> Int {
+    let res = price_after_discount(1000, "vip")
+    let final_price = match res {
+        Ok(v) => v,
+        Err(_) => 0
+    }
+    assert(final_price == 800)
+    let mut items = [10, 20]
+    items.push(30)
+    assert(items.length == 3)
+    print("VIP price: {final_price} cents ({items.length} items)")
+    return final_price
+}

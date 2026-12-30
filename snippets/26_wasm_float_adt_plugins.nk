@@ -1,0 +1,27 @@
+// title: 26 · Browser-Native WASM (Float + ADT + Match)
+// description: Compiles to deterministic WebAssembly and runs directly in your browser via WebAssembly.instantiate.
+
+type Shape = Circle(Float) | Rect(Int, Int) | Empty
+
+fn area_score(kind: Int) -> Int {
+    let s = if kind == 1 {
+        Shape::Circle(3.5)
+    } else {
+        if kind == 2 {
+            Shape::Rect(6, 7)
+        } else {
+            Shape::Empty
+        }
+    }
+    return match s {
+        Shape::Circle(r) => to_int(r * r * 3.14159),
+        Shape::Rect(w, h) => w * h,
+        _ => 0
+    }
+}
+
+fn main() -> Int {
+    let circle_score = area_score(1)
+    let rect_score = area_score(2)
+    return circle_score + rect_score
+}

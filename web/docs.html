@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nokyma-doc — Interactive API &amp; Language Reference (v2.0.0)</title>
+  <title>nokyma-doc — Interactive API &amp; Language Reference (v2.4.0)</title>
   <link rel="icon" href="/logo.jpeg" />
   <link rel="stylesheet" href="/app.css" />
   <style>
@@ -25,13 +25,13 @@
     <div class="brand">
       <img src="/logo.jpeg" alt="Nokyma" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.12);" />
       <div>
-        <h1>nokyma-doc (v2.0.0)</h1>
+        <h1>nokyma-doc (v2.4.0)</h1>
         <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 Guide</span>
       </div>
     </div>
     <div class="topbar-controls">
       <a class="btn btn-ghost" href="/">← Back to Playground</a>
-      <a class="btn btn-primary" href="/?tab=lab&amp;snippet=19_for_loops_newtypes_ufcs">Open Language Lab</a>
+      <a class="btn btn-primary" href="/?tab=lab&amp;snippet=26_wasm_float_adt_plugins">Open Browser WASM</a>
     </div>
   </header>
 
@@ -41,18 +41,49 @@
         <h2 style="margin:0 0 0.25rem;">Interactive Standard Library &amp; Agent API Portal</h2>
         <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · 4 consolidated backends (<code>bytecode_vm</code>, <code>c_aot</code>, <code>rust_emit</code>, <code>wasm</code>) · Click <strong>Open in Playground</strong> on any module to run live.</p>
       </div>
-      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. ast, patch, wasm, a2a, mcp)..." aria-label="Filter docs" />
+      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. wasm, ast, verify, patch, pkg, sse)..." aria-label="Filter docs" />
     </section>
 
     <div id="docs-grid" class="docs-grid">
-      <article class="doc-card" data-tags="ast json patch structural mcp nokyma_ast nokyma_patch_ops rollback v2.0">
-        <h3><span>Canonical AST JSON &amp; Structural Patching</span><span class="doc-badge">v2.0</span></h3>
-        <p>Zero-syntax-error edits for AI agents via deterministic <code>nokyma.ast.v1</code> JSON, typed structural ops (<code>rename_fn</code>, <code>add_param</code>, <code>add_contract</code>, <code>add_field</code>, <code>replace_fn</code>, <code>add_decl</code>, <code>remove_decl</code>), and atomic fail-closed rollback.</p>
-        <pre class="doc-sigs">nokymac ast --json app.nk
-nokymac patch app.nk --ops ops.json --json
-// MCP: nokyma_ast, nokyma_patch_ops</pre>
+      <article class="doc-card" data-tags="wasm browser float adt match host_log host_call plugins v2.2 v2.4">
+        <h3><span>Browser WASM: Float, ADTs &amp; Host Plugins</span><span class="doc-badge">v2.4</span></h3>
+        <p>Deterministic WebAssembly with IEEE-754 <code>Float</code>, tagged <code>Option</code>/<code>Result</code>/user ADTs + exhaustive <code>match</code>, and optional <code>--wasm-host</code> (<code>host_log</code>, <code>host_call</code>, <code>__nk_alloc</code>). Runs client-side in this Playground via <code>WebAssembly.instantiate</code>.</p>
+        <pre class="doc-sigs">nokymac build --target wasm app.nk -o app.wasm
+nokymac build --target wasm --wasm-host plugin.nk</pre>
         <div class="doc-actions">
-          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=24_ast_and_structural_patch">▶ Open in Playground</a>
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=26_wasm_float_adt_plugins">▶ Run in Browser WASM</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="ast v2 json full patch multi-file rename_symbol verify mcp nokyma_verify v2.2 v2.4">
+        <h3><span>AST v2, Multi-File Patch &amp; nokymac verify</span><span class="doc-badge">v2.4</span></h3>
+        <p>Full canonical <code>nokyma.ast.v2</code> (imports, contracts, calls, statements), atomic <code>add_import</code>/<code>update_body</code>/multi-file <code>rename_symbol</code>, and single-turn <code>nokymac verify --json</code> + MCP <code>nokyma_verify</code>.</p>
+        <pre class="doc-sigs">nokymac ast --json --full app.nk
+nokymac patch app.nk --ops ops.json --json
+nokymac verify --json app.nk</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=ast&amp;snippet=24_ast_and_structural_patch">▶ Open AST &amp; Patch Inspector</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="ergonomics assert ok err some none ufcs map list fix boolean v2.1 v2.4">
+        <h3><span>AI-First Ergonomics &amp; Auto-Fix</span><span class="doc-badge">v2.4</span></h3>
+        <p>Zero-turn agent ergonomics: 1-arg <code>assert(cond)</code>, unqualified <code>Ok</code>/<code>Err</code>/<code>Some</code>/<code>None</code>, <code>Map</code>/<code>List</code> UFCS (<code>m.set(k, v)</code>, <code>xs.push(x)</code>), and automatic <code>--fix</code> for <code>&amp;&amp;</code>/<code>||</code>/<code>!</code>.</p>
+        <pre class="doc-sigs">assert(total &gt; 0)
+let r = Ok(42)
+rates = rates.set("vip", 20)</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=25_verify_and_ergonomics">▶ Open in Playground</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="pkg install semver ed25519 lockfile npm mcp ghcr sse macaroon v2.3 v2.4">
+        <h3><span>SemVer pkg install &amp; SSE/Macaroon A2A</span><span class="doc-badge">v2.4</span></h3>
+        <p>Install Ed25519-signed packages via <code>nokymac pkg install name@^1.0.0</code>, stream A2A/MCP events over <code>text/event-stream</code> SSE with Bearer/Macaroon auth, or launch via <code>npx @nokyma/mcp</code>.</p>
+        <pre class="doc-sigs">nokymac pkg install mathlib@^1.0.0 --registry ./reg
+nokymac mcp-serve agent.nk --http :8085 --auth-key secret</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=21_a2a_http_and_discovery">▶ Open A2A Snippet</a>
         </div>
       </article>
 

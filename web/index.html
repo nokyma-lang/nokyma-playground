@@ -45,6 +45,7 @@
     <button id="tab-btn-scenarios" class="tab-btn" role="tab" aria-selected="false" data-tab="scenarios" data-i18n="tabScenarios">Scenario Runner</button>
     <button id="tab-btn-lab" class="tab-btn" role="tab" aria-selected="false" data-tab="lab" data-i18n="tabLab">Language Lab</button>
     <button id="tab-btn-i18n" class="tab-btn" role="tab" aria-selected="false" data-tab="i18n" data-i18n="tabI18n">i18n Studio</button>
+    <button id="tab-btn-ast" class="tab-btn" role="tab" aria-selected="false" data-tab="ast">AST &amp; Patch</button>
     <a class="tab-btn" href="/docs/" style="text-decoration:none;display:inline-flex;align-items:center;">📖 nokyma-doc</a>
   </nav>
 
@@ -203,7 +204,9 @@
         </div>
         <div class="inline-controls wrap">
           <button id="btn-check" class="btn btn-secondary" type="button" data-i18n="btnCheck">Check</button>
+          <button id="btn-verify" class="btn btn-secondary" type="button">Verify</button>
           <button id="btn-run" class="btn btn-primary" type="button" data-i18n="btnRun">Run (VM)</button>
+          <button id="btn-wasm" class="btn btn-primary" type="button">Run WASM (Browser)</button>
           <button id="btn-inspect" class="btn btn-ghost" type="button" data-i18n="btnInspect">Inspect</button>
           <button id="btn-disasm" class="btn btn-ghost" type="button" data-i18n="btnDisasm">Disasm</button>
           <button id="btn-emit-c" class="btn btn-ghost" type="button" data-i18n="btnEmitC">Emit C11</button>
@@ -307,6 +310,40 @@
         </div>
 
         <div id="i18n-results" class="i18n-results"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: LIVE AST & STRUCTURAL PATCH INSPECTOR (Phase 52) -->
+    <section id="panel-ast" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Canonical AST v2 &amp; Structural Patch Inspector (<code>nokymac v2.4</code>)</h2>
+            <p class="muted">Inspects the current Language Lab editor with <code>nokymac ast --json --full</code> (<code>nokyma.ast.v2</code>) and previews fail-closed structural patches via <code>nokymac patch --ops</code>.</p>
+          </div>
+          <div class="inline-controls wrap">
+            <button id="btn-refresh-ast" class="btn btn-secondary" type="button">Refresh AST v2</button>
+            <button id="btn-apply-patch" class="btn btn-primary" type="button">Preview Structural Patch</button>
+            <button id="btn-load-patched" class="btn btn-ghost hidden" type="button">Load Patched into Editor</button>
+          </div>
+        </div>
+
+        <div class="lab-grid" style="margin-top:12px">
+          <div>
+            <div class="text-xs muted" style="margin-bottom:6px">Canonical AST v2 (<code>nokymac ast --json --full</code>)</div>
+            <pre id="ast-output" class="code-block" style="max-height:420px;overflow:auto">Click "Refresh AST v2" to inspect the current Language Lab source.</pre>
+          </div>
+          <div>
+            <div class="text-xs muted" style="margin-bottom:6px">Structural Patch Ops JSON (<code>add_param</code>, <code>add_field</code>, <code>add_import</code>, <code>update_body</code>, <code>rename_symbol</code>)</div>
+            <textarea id="patch-ops-input" class="code-editor" style="min-height:150px;width:100%;box-sizing:border-box;font-size:12px" spellcheck="false">[
+  {"op": "rename_symbol", "from": "main", "to": "main"}
+]</textarea>
+            <div class="text-xs muted" style="margin:10px 0 6px">Patch Report &amp; Preview Source</div>
+            <div id="patch-output" class="lab-output" style="max-height:240px;overflow:auto">
+              <p class="muted">Edit the JSON ops above and click "Preview Structural Patch".</p>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
