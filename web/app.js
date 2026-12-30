@@ -439,7 +439,11 @@
   document.getElementById("btn-check").addEventListener("click", () => runLangAction("check"));
   document.getElementById("btn-verify").addEventListener("click", () => runLangAction("verify"));
   document.getElementById("btn-run").addEventListener("click", () => runLangAction("run"));
-  document.getElementById("btn-wasm").addEventListener("click", runWasmInBrowser);
+  document.getElementById("btn-wasm").addEventListener("click", () => runWasmInBrowser(false));
+  const btnWasmHost = document.getElementById("btn-wasm-host");
+  if (btnWasmHost) {
+    btnWasmHost.addEventListener("click", () => runWasmInBrowser(true));
+  }
   document.getElementById("btn-inspect").addEventListener("click", () => runLangAction("inspect"));
   document.getElementById("btn-disasm").addEventListener("click", () => runLangAction("disasm"));
   document.getElementById("btn-emit-c").addEventListener("click", () => runLangAction("emit-c"));
@@ -549,13 +553,18 @@
     return out;
   }
 
-  async function runWasmInBrowser() {
+  async function runWasmInBrowser(useHostBridge = false) {
     const outEl = document.getElementById("lab-output");
     const elapsedEl = document.getElementById("lab-elapsed");
     document.getElementById("explain-box").classList.add("hidden");
-    outEl.innerHTML = `<span class="muted">Compiling to WebAssembly and instantiating in browser…</span>`;
+    const endpoint = useHostBridge ? "/api/lang/wasm-host" : "/api/lang/wasm";
+    outEl.innerHTML = `<span class="muted">${
+      useHostBridge
+        ? "Compiling with --wasm-host and instantiating capability-gated plugin in browser…"
+        : "Compiling to WebAssembly and instantiating in browser…"
+    }</span>`;
 
-    const resp = await fetch("/api/lang/wasm", {
+    const resp = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: editor.value, lang: state.lang }),
@@ -578,22 +587,81 @@
     try {
       const wasmBytes = decodeBase64ToBytes(data.wasm_base64);
       const t0 = performance.now();
-      const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+      const auditLog = [];
+      let instanceRef = null;
+      const decoder = new TextDecoder("utf-8", { fatal: false });
+      const encoder = new TextEncoder();
+
+      const allowLog = !useHostBridge || Boolean(document.getElementById("cap-host-log")?.checked);
+      const allowUpper = !useHostBridge || Boolean(document.getElementById("cap-host-upper")?.checked);
+      const allowPrice = !useHostBridge || Boolean(document.getElementById("cap-host-price")?.checked);
+
+      function readRawBytes(ptr, len) {
+        return decoder.decode(new Uint8Array(instanceRef.exports.memory.buffer, ptr, len));
+      }
+
+      function writeNokymaString(str) {
+        const utf8 = encoder.encode(str);
+        const ptr = instanceRef.exports.__nk_alloc(4 + utf8.length);
+        const view = new DataView(instanceRef.exports.memory.buffer);
+        view.setUint32(ptr, utf8.length, true);
+        new Uint8Array(instanceRef.exports.memory.buffer, ptr + 4, utf8.length).set(utf8);
+        return ptr;
+      }
+
+      const imports = useHostBridge
+        ? {
+            env: {
+              nk_host_log(ptr, len) {
+                const msg = readRawBytes(ptr, len);
+                if (!allowLog) {
+                  auditLog.push(`[DENIED] host_log("${msg}") — enable host_log capability`);
+                  return;
+                }
+                auditLog.push(`[ALLOW]  host_log("${msg}")`);
+              },
+              nk_host_call(opPtr, opLen, argPtr, argLen) {
+                const op = readRawBytes(opPtr, opLen);
+                const arg = readRawBytes(argPtr, argLen);
+                if (op === "upper") {
+                  if (!allowUpper) {
+                    auditLog.push(`[DENIED] host_call("upper", "${arg}") — capability disabled`);
+                    return writeNokymaString("DENIED:upper");
+                  }
+                  const res = arg.toUpperCase();
+                  auditLog.push(`[ALLOW]  host_call("upper", "${arg}") -> "${res}"`);
+                  return writeNokymaString(res);
+                }
+                if (op === "price_quote") {
+                  if (!allowPrice) {
+                    auditLog.push(`[DENIED] host_call("price_quote", "${arg}") — capability disabled`);
+                    return writeNokymaString("DENIED:price_quote");
+                  }
+                  const res = `${arg}:EUR 29.00`;
+                  auditLog.push(`[ALLOW]  host_call("price_quote", "${arg}") -> "${res}"`);
+                  return writeNokymaString(res);
+                }
+                auditLog.push(`[DENIED] host_call("${op}", "${arg}") — unknown host operation`);
+                return writeNokymaString(`DENIED:${op}`);
+              },
+            },
+          }
+        : {};
+
+      const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
+      instanceRef = instance;
       const exp = instance.exports;
       const exportedNames = Object.keys(exp);
       let mainDisplay = "(no main() export)";
       if (typeof exp.main === "function") {
         const raw = exp.main();
         mainDisplay = String(raw);
-        // If linear memory is exported and raw looks like a valid [u32 len][utf8] string pointer, preview it too.
         if (exp.memory && typeof raw === "bigint" && raw >= 64n && raw < BigInt(exp.memory.buffer.byteLength - 4)) {
           const ptr = Number(raw);
           const view = new DataView(exp.memory.buffer);
           const slen = view.getUint32(ptr, true);
           if (slen > 0 && slen < 4096 && ptr + 4 + slen <= exp.memory.buffer.byteLength) {
-            const txt = new TextDecoder("utf-8", { fatal: false }).decode(
-              new Uint8Array(exp.memory.buffer, ptr + 4, slen)
-            );
+            const txt = decoder.decode(new Uint8Array(exp.memory.buffer, ptr + 4, slen));
             if (/^[\x20-\x7E\n\r\t]+$/.test(txt)) {
               mainDisplay = `${raw} (linear-mem string: "${txt}")`;
             }
@@ -601,11 +669,20 @@
         }
       }
       const execMs = (performance.now() - t0).toFixed(3);
+      const auditHtml = useHostBridge
+        ? `<div class="text-xs muted">Capability Audit Log (${auditLog.length} events)</div>` +
+          `<pre class="code-block">${escHtml(auditLog.length ? auditLog.join("\n") : "(no host calls executed)")}</pre>`
+        : "";
       outEl.innerHTML =
-        `<div class="feedback ok"><strong>Executed 100% Client-Side in Browser WebAssembly</strong> · ` +
+        `<div class="feedback ok"><strong>${
+          useHostBridge
+            ? "Executed in Browser WASM Host Plugin Sandbox"
+            : "Executed 100% Client-Side in Browser WebAssembly"
+        }</strong> · ` +
         `compile ${Number(data.elapsed_ms || 0).toFixed(1)} ms · browser exec ${execMs} ms · ${Number(data.wasm_bytes || wasmBytes.length)} bytes</div>` +
         `<div class="text-xs muted">exports</div><pre class="code-block">${escHtml(exportedNames.join(", "))}</pre>` +
-        `<div class="text-xs muted">main() result</div><pre class="code-block">${escHtml(mainDisplay)}</pre>`;
+        `<div class="text-xs muted">main() result</div><pre class="code-block">${escHtml(mainDisplay)}</pre>` +
+        auditHtml;
     } catch (err) {
       outEl.innerHTML = `<div class="feedback err"><strong>WebAssembly.instantiate error</strong><br/>${escHtml(err.message || String(err))}</div>`;
     }

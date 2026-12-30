@@ -116,6 +116,10 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "26_wasm_float_adt_plugins",
         raw: include_str!("../snippets/26_wasm_float_adt_plugins.nk"),
     },
+    SnippetDef {
+        id: "27_wasm_host_plugin_sandbox",
+        raw: include_str!("../snippets/27_wasm_host_plugin_sandbox.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.

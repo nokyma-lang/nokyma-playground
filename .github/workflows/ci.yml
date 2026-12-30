@@ -72,6 +72,11 @@ jobs:
               *contract_violation*|*use_after_move*|*non_exhaustive_match*|*capability_denied*)
                 echo "Skipping intentional error demo: $f"
                 ;;
+              *wasm_host_plugin*)
+                echo "Checking & compiling WASM host plugin snippet: $f"
+                nokymac check "$f"
+                nokymac build --target wasm --wasm-host -o /tmp/snippet_host.wasm "$f"
+                ;;
               *)
                 echo "Checking & running snippet: $f"
                 nokymac check "$f"

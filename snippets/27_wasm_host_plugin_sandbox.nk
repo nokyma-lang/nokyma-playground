@@ -1,0 +1,18 @@
+// title: 27. WASM Host Plugin Sandbox (Phase 55)
+// description: Run untrusted agent plugin code in browser WASM with toggleable host_log & host_call capability permissions and a live audit log.
+
+/// Plugin entrypoint calling deterministic host bridge operations.
+/// Click "WASM Host Sandbox" and toggle host_log / upper / price_quote permissions!
+fn plugin_run() -> String {
+    host_log("plugin: booting zero-trust pricing sandbox")
+    let sku = host_call("upper", "nokyma-pro")
+    host_log("plugin: normalized sku = " + sku)
+    let quote = host_call("price_quote", sku)
+    host_log("plugin: quote = " + quote)
+    return quote
+}
+
+fn main() -> Int {
+    let out = plugin_run()
+    return out.length
+}
