@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nokyma-doc — Interactive API &amp; Language Reference (v2.4.0)</title>
+  <title>nokyma-doc — Interactive API &amp; Language Reference (v3.0.0)</title>
   <link rel="icon" href="/logo.jpeg" />
   <link rel="stylesheet" href="/app.css" />
   <style>
@@ -25,8 +25,8 @@
     <div class="brand">
       <img src="/logo.jpeg" alt="Nokyma" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.12);" />
       <div>
-        <h1>nokyma-doc (v2.4.0)</h1>
-        <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 Guide</span>
+        <h1>nokyma-doc (v3.0.0)</h1>
+        <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 LTS Guide</span>
       </div>
     </div>
     <div class="topbar-controls">
@@ -39,30 +39,51 @@
     <section class="docs-hero">
       <div>
         <h2 style="margin:0 0 0.25rem;">Interactive Standard Library &amp; Agent API Portal</h2>
-        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · 4 consolidated backends (<code>bytecode_vm</code>, <code>c_aot</code>, <code>rust_emit</code>, <code>wasm</code>) · Click <strong>Open in Playground</strong> on any module to run live.</p>
+        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · Edition 2027 LTS (<code>v3.0.0</code>) · Click <strong>Open in Playground</strong> on any module to run live.</p>
       </div>
-      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. wasm, ast, verify, patch, pkg, sse)..." aria-label="Filter docs" />
+      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. wasm, policy, ast, gym, eval, gbnf, patch, a2a)..." aria-label="Filter docs" />
     </section>
 
     <div id="docs-grid" class="docs-grid">
+      <article class="doc-card" data-tags="wasm policy audit jsonl unified budgets max_steps max_memory_bytes untrusted agent v2.9 v3.0">
+        <h3><span>WASM Host Policy, Audit Log &amp; Unified Budgets</span><span class="doc-badge">v3.0</span></h3>
+        <p>Execute untrusted agent-generated WASM under fail-closed <code>nokyma.wasm_policy.v1</code> capability approval, structured JSONL audit logging, and unified <code>max_steps</code> + <code>max_memory_bytes</code> budgets shared with <code>BytecodeVm</code>.</p>
+        <pre class="doc-sigs">nokymac build --target wasm --wasm-policy policy.json -o plugin.wasm plugin.nk
+nokymac wasm-policy run plugin.wasm --policy policy.json --audit-log audit.jsonl --json</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=26_wasm_float_adt_plugins">▶ Try WASM Host Sandbox</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="ast v3 json full from-json patch insert_stmt replace_expr wrap_try gym eval gbnf llamacpp ollama vllm v2.7 v2.8 v3.0">
+        <h3><span>Deep AST v3, Statement Patch, Gym &amp; GBNF</span><span class="doc-badge">v3.0</span></h3>
+        <p>Full expression trees + resolved types in <code>nokyma.ast.v3</code>, roundtrip <code>ast --from-json</code>, atomic <code>insert_stmt</code>/<code>replace_expr</code>/<code>wrap_try</code> patches, 104-task <strong>Nokyma Gym</strong> (<code>nokymac eval</code>), and CI-validated GBNF adapters for llama.cpp/Ollama/vLLM.</p>
+        <pre class="doc-sigs">nokymac ast --json --full app.nk
+nokymac eval evals/gym/tasks.jsonl
+nokymac grammar --gbnf</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=ast&amp;snippet=24_ast_and_structural_patch">▶ Open AST &amp; Patch Inspector</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="edition 2027 interpolation tuples index assign spec conformance governance adr-001 fast io v2.5 v2.6 v3.0">
+        <h3><span>Edition 2027 Ergonomics, Formal Spec &amp; Fast I/O</span><span class="doc-badge">v3.0</span></h3>
+        <p>Expression string interpolation (<code>"{i + 1}"</code>), tuple destructuring (<code>let (a, _, c) = ...</code>), index assignment (<code>m[k] = v</code>, <code>xs[i] = v</code>), formal Edition 2027 spec + conformance suite, and <strong>0.79× Go</strong> HTTP+TX throughput (<code>ADR-001</code>).</p>
+        <pre class="doc-sigs">let (a, _, c) = (7, "skip", 35)
+m["total"] = a + c
+let s = "sum={m[\"total\"]}"</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=25_verify_and_ergonomics">▶ Open in Playground</a>
+        </div>
+      </article>
+
       <article class="doc-card" data-tags="wasm browser float adt match host_log host_call plugins v2.2 v2.4">
-        <h3><span>Browser WASM: Float, ADTs &amp; Host Plugins</span><span class="doc-badge">v2.4</span></h3>
+        <h3><span>Browser WASM: Float, ADTs &amp; Host Plugins</span><span class="doc-badge">v2.4+</span></h3>
         <p>Deterministic WebAssembly with IEEE-754 <code>Float</code>, tagged <code>Option</code>/<code>Result</code>/user ADTs + exhaustive <code>match</code>, and optional <code>--wasm-host</code> (<code>host_log</code>, <code>host_call</code>, <code>__nk_alloc</code>). Runs client-side in this Playground via <code>WebAssembly.instantiate</code>.</p>
         <pre class="doc-sigs">nokymac build --target wasm app.nk -o app.wasm
 nokymac build --target wasm --wasm-host plugin.nk</pre>
         <div class="doc-actions">
           <a class="btn-open-pg" href="/?tab=lab&amp;snippet=26_wasm_float_adt_plugins">▶ Run in Browser WASM</a>
-        </div>
-      </article>
-
-      <article class="doc-card" data-tags="ast v2 json full patch multi-file rename_symbol verify mcp nokyma_verify v2.2 v2.4">
-        <h3><span>AST v2, Multi-File Patch &amp; nokymac verify</span><span class="doc-badge">v2.4</span></h3>
-        <p>Full canonical <code>nokyma.ast.v2</code> (imports, contracts, calls, statements), atomic <code>add_import</code>/<code>update_body</code>/multi-file <code>rename_symbol</code>, and single-turn <code>nokymac verify --json</code> + MCP <code>nokyma_verify</code>.</p>
-        <pre class="doc-sigs">nokymac ast --json --full app.nk
-nokymac patch app.nk --ops ops.json --json
-nokymac verify --json app.nk</pre>
-        <div class="doc-actions">
-          <a class="btn-open-pg" href="/?tab=ast&amp;snippet=24_ast_and_structural_patch">▶ Open AST &amp; Patch Inspector</a>
         </div>
       </article>
 

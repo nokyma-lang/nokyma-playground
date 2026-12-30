@@ -37,15 +37,15 @@ Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive w
 # Run locally (requires `nokymac` on PATH or NOKYMAC_BIN)
 NOKYMAC_BIN=/path/to/nokymac PLAYGROUND_BIND=127.0.0.1:8090 PETSHOP_URL=http://127.0.0.1:8080 cargo run --release
 
-# Or build standalone non-root multi-arch Docker image (amd64/arm64, pinned nokymac v2.4.0 + SHA-256)
+# Or build standalone non-root multi-arch Docker image (amd64/arm64, pinned nokymac v3.0.0 + SHA-256)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```
 
 ## Related Repositories
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Core compiler (`nokymac`), 12 workspace crates, MCP server, and GitHub Releases.
-- [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — Full PetShop CQRS + PostgreSQL 16 + MongoDB 7 showcase.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Core compiler (`nokymac v3.0.0` Edition 2027 LTS), 13 workspace crates, MCP/A2A server, WASM host policy, and GitHub Releases.
+- [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS + PostgreSQL 16 + MongoDB 7, `agent_wasm_plugin/` zero-trust policy showcase, and polyglot A2A+MCP SDKs.
 
 ## License
 
