@@ -437,7 +437,9 @@
   });
 
   document.getElementById("btn-check").addEventListener("click", () => runLangAction("check"));
+  document.getElementById("btn-verify").addEventListener("click", () => runLangAction("verify"));
   document.getElementById("btn-run").addEventListener("click", () => runLangAction("run"));
+  document.getElementById("btn-wasm").addEventListener("click", runWasmInBrowser);
   document.getElementById("btn-inspect").addEventListener("click", () => runLangAction("inspect"));
   document.getElementById("btn-disasm").addEventListener("click", () => runLangAction("disasm"));
   document.getElementById("btn-emit-c").addEventListener("click", () => runLangAction("emit-c"));
@@ -538,6 +540,143 @@
       outEl.innerHTML = `<pre class="code-block">${escHtml(String(o || data.error || ""))}</pre>`;
     }
   }
+
+  // --- PHASE 52: CLIENT-SIDE BROWSER WASM RUNNER ---
+  function decodeBase64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function runWasmInBrowser() {
+    const outEl = document.getElementById("lab-output");
+    const elapsedEl = document.getElementById("lab-elapsed");
+    document.getElementById("explain-box").classList.add("hidden");
+    outEl.innerHTML = `<span class="muted">Compiling to WebAssembly and instantiating in browser…</span>`;
+
+    const resp = await fetch("/api/lang/wasm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: editor.value, lang: state.lang }),
+    });
+    const data = await resp.json();
+    elapsedEl.classList.remove("hidden");
+    elapsedEl.textContent = `${Number(data.elapsed_ms || 0).toFixed(1)} ms`;
+
+    if (resp.status === 403 && data.error === "capability_denied") {
+      outEl.innerHTML =
+        `<div class="feedback err"><strong>Sandbox Capability Denied (HTTP 403)</strong><br/>` +
+        `Disallowed capabilities: <code>${escHtml((data.capabilities || []).join(", "))}</code>.</div>`;
+      return;
+    }
+    if (!data.ok || !data.wasm_base64) {
+      outEl.innerHTML = `<div class="feedback err">${escHtml(String(data.output || data.error || "WASM compile failed"))}</div>`;
+      return;
+    }
+
+    try {
+      const wasmBytes = decodeBase64ToBytes(data.wasm_base64);
+      const t0 = performance.now();
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+      const exp = instance.exports;
+      const exportedNames = Object.keys(exp);
+      let mainDisplay = "(no main() export)";
+      if (typeof exp.main === "function") {
+        const raw = exp.main();
+        mainDisplay = String(raw);
+        // If linear memory is exported and raw looks like a valid [u32 len][utf8] string pointer, preview it too.
+        if (exp.memory && typeof raw === "bigint" && raw >= 64n && raw < BigInt(exp.memory.buffer.byteLength - 4)) {
+          const ptr = Number(raw);
+          const view = new DataView(exp.memory.buffer);
+          const slen = view.getUint32(ptr, true);
+          if (slen > 0 && slen < 4096 && ptr + 4 + slen <= exp.memory.buffer.byteLength) {
+            const txt = new TextDecoder("utf-8", { fatal: false }).decode(
+              new Uint8Array(exp.memory.buffer, ptr + 4, slen)
+            );
+            if (/^[\x20-\x7E\n\r\t]+$/.test(txt)) {
+              mainDisplay = `${raw} (linear-mem string: "${txt}")`;
+            }
+          }
+        }
+      }
+      const execMs = (performance.now() - t0).toFixed(3);
+      outEl.innerHTML =
+        `<div class="feedback ok"><strong>Executed 100% Client-Side in Browser WebAssembly</strong> · ` +
+        `compile ${Number(data.elapsed_ms || 0).toFixed(1)} ms · browser exec ${execMs} ms · ${Number(data.wasm_bytes || wasmBytes.length)} bytes</div>` +
+        `<div class="text-xs muted">exports</div><pre class="code-block">${escHtml(exportedNames.join(", "))}</pre>` +
+        `<div class="text-xs muted">main() result</div><pre class="code-block">${escHtml(mainDisplay)}</pre>`;
+    } catch (err) {
+      outEl.innerHTML = `<div class="feedback err"><strong>WebAssembly.instantiate error</strong><br/>${escHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  // --- PHASE 52: LIVE AST v2 & STRUCTURAL PATCH INSPECTOR ---
+  let lastPatchedSource = null;
+
+  async function refreshAstInspector() {
+    const astEl = document.getElementById("ast-output");
+    if (!astEl) return;
+    astEl.textContent = "Loading nokymac ast --json --full…";
+    const resp = await fetch("/api/lang/ast", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: editor.value, lang: state.lang }),
+    });
+    const data = await resp.json();
+    const o = data.output;
+    astEl.textContent =
+      o && typeof o === "object" ? JSON.stringify(o, null, 2) : String(o || data.error || "");
+  }
+
+  async function previewStructuralPatch() {
+    const opsEl = document.getElementById("patch-ops-input");
+    const outEl = document.getElementById("patch-output");
+    const loadBtn = document.getElementById("btn-load-patched");
+    if (!opsEl || !outEl) return;
+    outEl.innerHTML = `<span class="muted">Running nokymac patch --ops…</span>`;
+    loadBtn.classList.add("hidden");
+    lastPatchedSource = null;
+
+    const resp = await fetch("/api/lang/patch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: editor.value, ops: opsEl.value, lang: state.lang }),
+    });
+    const data = await resp.json();
+    const report = data.output;
+    const reportStr =
+      report && typeof report === "object" ? JSON.stringify(report, null, 2) : String(report || data.error || "");
+    if (data.ok && typeof data.patched_source === "string") {
+      lastPatchedSource = data.patched_source;
+      loadBtn.classList.remove("hidden");
+      outEl.innerHTML =
+        `<div class="feedback ok">Patch verified atomically (${Number(data.elapsed_ms || 0).toFixed(1)} ms)</div>` +
+        `<pre class="code-block">${escHtml(data.patched_source)}</pre>` +
+        `<div class="text-xs muted">report</div><pre class="code-block">${escHtml(reportStr)}</pre>`;
+    } else {
+      outEl.innerHTML =
+        `<div class="feedback err">Patch rejected (fail-closed rollback)</div>` +
+        `<pre class="code-block">${escHtml(reportStr)}</pre>`;
+    }
+  }
+
+  const btnRefreshAst = document.getElementById("btn-refresh-ast");
+  if (btnRefreshAst) btnRefreshAst.addEventListener("click", refreshAstInspector);
+  const btnApplyPatch = document.getElementById("btn-apply-patch");
+  if (btnApplyPatch) btnApplyPatch.addEventListener("click", previewStructuralPatch);
+  const btnLoadPatched = document.getElementById("btn-load-patched");
+  if (btnLoadPatched) {
+    btnLoadPatched.addEventListener("click", () => {
+      if (lastPatchedSource !== null) {
+        editor.value = lastPatchedSource;
+        updateGutter();
+        refreshAstInspector();
+      }
+    });
+  }
+  const tabBtnAst = document.getElementById("tab-btn-ast");
+  if (tabBtnAst) tabBtnAst.addEventListener("click", refreshAstInspector);
 
   // --- i18n STUDIO ---
   document.getElementById("btn-run-i18n").addEventListener("click", runI18nStudio);

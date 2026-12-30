@@ -230,14 +230,16 @@ fn handle_connection(stream: &mut TcpStream, cfg: &PlaygroundConfig) {
             .unwrap_or(50_000_000)
             .min(100_000_000);
         let code = parsed.get("code").and_then(|v| v.as_str());
+        let ops = parsed.get("ops").and_then(|v| v.as_str());
 
-        let out = sandbox::handle_lang_action(
+        let out = sandbox::handle_lang_action_with_ops(
             &cfg.nokymac_bin,
             action,
             source,
             lang,
             max_steps,
             code,
+            ops,
             cfg.timeout,
         );
         let _ = http::write_response(

@@ -240,6 +240,30 @@ pub fn handle_lang_action(
     explain_code: Option<&str>,
     timeout: Duration,
 ) -> SandboxOutput {
+    handle_lang_action_with_ops(
+        nokymac,
+        action,
+        source,
+        lang,
+        max_steps,
+        explain_code,
+        None,
+        timeout,
+    )
+}
+
+/// Dispatches `/api/lang/<action>` including Phase 52 (`wasm`, `ast`, `patch`, `verify`).
+#[allow(clippy::too_many_arguments)]
+pub fn handle_lang_action_with_ops(
+    nokymac: &Path,
+    action: &str,
+    source: &str,
+    lang: &str,
+    max_steps: u64,
+    explain_code: Option<&str>,
+    patch_ops_json: Option<&str>,
+    timeout: Duration,
+) -> SandboxOutput {
     let lang = if is_safe_cli_token(lang) { lang } else { "en" };
     if action == "explain" {
         if let Some(c) = explain_code
@@ -326,6 +350,159 @@ pub fn handle_lang_action(
             lang,
             timeout,
         ),
+        "verify" => run_simple_json(
+            nokymac,
+            &["--lang", lang, "verify", "--json", "--no-fmt", &src_arg],
+            &workdir,
+            lang,
+            timeout,
+        ),
+        "ast" => run_simple_json(
+            nokymac,
+            &["--lang", lang, "ast", "--json", "--full", &src_arg],
+            &workdir,
+            lang,
+            timeout,
+        ),
+        "patch" => {
+            let ops_raw = patch_ops_json.unwrap_or("[]");
+            if ops_raw.len() > MAX_SOURCE_BYTES {
+                SandboxOutput {
+                    status: 413,
+                    body_json: "{\"ok\":false,\"error\":\"ops_too_large\"}".into(),
+                }
+            } else {
+                let ops_file = workdir.join("ops.json");
+                if let Err(e) = fs::write(&ops_file, ops_raw) {
+                    SandboxOutput {
+                        status: 500,
+                        body_json: format!(
+                            "{{\"ok\":false,\"error\":{}}}",
+                            json::escape_str(&e.to_string())
+                        ),
+                    }
+                } else {
+                    let ops_arg = ops_file.to_string_lossy().into_owned();
+                    match run_with_timeout(
+                        nokymac,
+                        &[
+                            "--lang", lang, "patch", "--ops", &ops_arg, "--json", &src_arg,
+                        ],
+                        &workdir,
+                        lang,
+                        timeout,
+                    ) {
+                        Ok(r) if r.timed_out => SandboxOutput {
+                            status: 200,
+                            body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
+                        },
+                        Ok(r) => {
+                            let raw = r.stdout.trim();
+                            let out_field = if !raw.is_empty() && json::parse(raw).is_ok() {
+                                raw.to_string()
+                            } else {
+                                let txt = if !raw.is_empty() {
+                                    raw
+                                } else {
+                                    r.stderr.trim()
+                                };
+                                json::escape_str(txt)
+                            };
+                            let patched = fs::read_to_string(&src_file)
+                                .unwrap_or_else(|_| source.to_string());
+                            SandboxOutput {
+                                status: 200,
+                                body_json: format!(
+                                    "{{\"ok\":{},\"elapsed_ms\":{:.2},\"output\":{},\"patched_source\":{}}}",
+                                    r.success,
+                                    r.elapsed_ms,
+                                    out_field,
+                                    json::escape_str(&patched)
+                                ),
+                            }
+                        }
+                        Err(e) => SandboxOutput {
+                            status: 500,
+                            body_json: format!(
+                                "{{\"ok\":false,\"error\":{}}}",
+                                json::escape_str(&e)
+                            ),
+                        },
+                    }
+                }
+            }
+        }
+        "wasm" => match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
+            Err(denied) => denied,
+            Ok(()) => {
+                let out_wasm = workdir.join("out.wasm");
+                let out_wasm_arg = out_wasm.to_string_lossy().into_owned();
+                let steps_s = max_steps.min(10_000_000).to_string();
+                match run_with_timeout(
+                    nokymac,
+                    &[
+                        "--lang",
+                        lang,
+                        "build",
+                        "--target",
+                        "wasm",
+                        "--max-steps",
+                        &steps_s,
+                        "-o",
+                        &out_wasm_arg,
+                        &src_arg,
+                    ],
+                    &workdir,
+                    lang,
+                    timeout,
+                ) {
+                    Ok(r) if r.timed_out => SandboxOutput {
+                        status: 200,
+                        body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
+                    },
+                    Ok(r) if !r.success => {
+                        let msg = if !r.stderr.trim().is_empty() {
+                            r.stderr.trim()
+                        } else {
+                            r.stdout.trim()
+                        };
+                        SandboxOutput {
+                            status: 200,
+                            body_json: format!(
+                                "{{\"ok\":false,\"elapsed_ms\":{:.2},\"output\":{}}}",
+                                r.elapsed_ms,
+                                json::escape_str(msg)
+                            ),
+                        }
+                    }
+                    Ok(r) => match fs::read(&out_wasm) {
+                        Ok(bytes) => {
+                            let b64 = encode_base64(&bytes);
+                            SandboxOutput {
+                                status: 200,
+                                body_json: format!(
+                                    "{{\"ok\":true,\"elapsed_ms\":{:.2},\"wasm_bytes\":{},\"wasm_base64\":{}}}",
+                                    r.elapsed_ms,
+                                    bytes.len(),
+                                    json::escape_str(&b64)
+                                ),
+                            }
+                        }
+                        Err(e) => SandboxOutput {
+                            status: 500,
+                            body_json: format!(
+                                "{{\"ok\":false,\"error\":{}}}",
+                                json::escape_str(&format!("failed to read compiled wasm: {}", e))
+                            ),
+                        },
+                    },
+                    Err(e) => SandboxOutput {
+                        status: 500,
+                        body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
+                    },
+                }
+            }
+        },
         "inspect" => run_simple_json(
             nokymac,
             &["--lang", lang, "inspect", "--json", &src_arg],
@@ -413,6 +590,30 @@ pub fn handle_lang_action(
     };
 
     let _ = fs::remove_dir_all(&workdir);
+    out
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
     out
 }
 
