@@ -86,8 +86,9 @@ fn main() -> Int {
     );
     assert_eq!(ast_out.status, 200);
     assert!(
-        ast_out.body_json.contains("nokyma.ast.v2") && ast_out.body_json.contains("area_score"),
-        "expected nokyma.ast.v2 JSON, got: {}",
+        (ast_out.body_json.contains("nokyma.ast.v3") || ast_out.body_json.contains("nokyma.ast.v2"))
+            && ast_out.body_json.contains("area_score"),
+        "expected nokyma.ast.v3/v2 JSON, got: {}",
         ast_out.body_json
     );
 
