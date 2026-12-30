@@ -33,8 +33,15 @@ pub struct PlaygroundConfig {
 
 impl Default for PlaygroundConfig {
     fn default() -> Self {
+        let bind = std::env::var("PLAYGROUND_BIND").unwrap_or_else(|_| {
+            if let Ok(port) = std::env::var("PORT") {
+                format!("0.0.0.0:{}", port)
+            } else {
+                "127.0.0.1:8090".into()
+            }
+        });
         Self {
-            bind: std::env::var("PLAYGROUND_BIND").unwrap_or_else(|_| "127.0.0.1:8090".into()),
+            bind,
             nokymac_bin: PathBuf::from(
                 std::env::var("NOKYMAC_BIN").unwrap_or_else(|_| "nokymac".into()),
             ),

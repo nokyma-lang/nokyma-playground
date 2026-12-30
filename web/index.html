@@ -207,10 +207,18 @@
           <button id="btn-verify" class="btn btn-secondary" type="button">Verify</button>
           <button id="btn-run" class="btn btn-primary" type="button" data-i18n="btnRun">Run (VM)</button>
           <button id="btn-wasm" class="btn btn-primary" type="button">Run WASM (Browser)</button>
+          <button id="btn-wasm-host" class="btn btn-secondary" type="button">WASM Host Sandbox</button>
           <button id="btn-inspect" class="btn btn-ghost" type="button" data-i18n="btnInspect">Inspect</button>
           <button id="btn-disasm" class="btn btn-ghost" type="button" data-i18n="btnDisasm">Disasm</button>
           <button id="btn-emit-c" class="btn btn-ghost" type="button" data-i18n="btnEmitC">Emit C11</button>
           <button id="btn-native" class="btn btn-secondary" type="button" data-i18n="btnNative">Native AOT vs VM</button>
+        </div>
+        <div class="inline-controls wrap" style="margin-top:0.5rem;padding-top:0.5rem;border-top:1px solid var(--border,#2a3140);font-size:0.85rem;">
+          <span class="muted"><strong>WASM Host Capabilities:</strong></span>
+          <label><input id="cap-host-log" type="checkbox" checked /> <code>host_log</code></label>
+          <label><input id="cap-host-upper" type="checkbox" checked /> <code>host_call("upper")</code></label>
+          <label><input id="cap-host-price" type="checkbox" /> <code>host_call("price_quote")</code></label>
+          <span class="muted text-xs">(Toggle off to test fail-closed capability denial + live audit log)</span>
         </div>
       </div>
 

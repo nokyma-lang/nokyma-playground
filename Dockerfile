@@ -42,7 +42,7 @@ RUN apt-get update && \
 
 COPY --from=builder /src/target/release/nokyma-playground /usr/local/bin/nokyma-playground
 
-ENV PLAYGROUND_BIND=0.0.0.0:8090
+ENV PORT=8090
 ENV NOKYMAC_BIN=/usr/local/bin/nokymac
 ENV PETSHOP_URL=http://petshop-api:8080
 
@@ -50,4 +50,4 @@ USER nokyma
 WORKDIR /home/nokyma
 EXPOSE 8090
 ENTRYPOINT ["/usr/local/bin/nokyma-playground"]
-CMD ["--bind", "0.0.0.0:8090", "--nokymac", "/usr/local/bin/nokymac", "--petshop", "http://petshop-api:8080"]
+CMD ["--nokymac", "/usr/local/bin/nokymac"]

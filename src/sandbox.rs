@@ -432,15 +432,15 @@ pub fn handle_lang_action_with_ops(
                 }
             }
         }
-        "wasm" => match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
-            Err(denied) => denied,
-            Ok(()) => {
-                let out_wasm = workdir.join("out.wasm");
-                let out_wasm_arg = out_wasm.to_string_lossy().into_owned();
-                let steps_s = max_steps.min(10_000_000).to_string();
-                match run_with_timeout(
-                    nokymac,
-                    &[
+        "wasm" | "wasm-host" => {
+            match audit_capabilities(nokymac, &src_file, &workdir, lang, timeout) {
+                Err(denied) => denied,
+                Ok(()) => {
+                    let enable_host = action == "wasm-host";
+                    let out_wasm = workdir.join("out.wasm");
+                    let out_wasm_arg = out_wasm.to_string_lossy().into_owned();
+                    let steps_s = max_steps.min(10_000_000).to_string();
+                    let mut args = vec![
                         "--lang",
                         lang,
                         "build",
@@ -448,61 +448,69 @@ pub fn handle_lang_action_with_ops(
                         "wasm",
                         "--max-steps",
                         &steps_s,
-                        "-o",
-                        &out_wasm_arg,
-                        &src_arg,
-                    ],
-                    &workdir,
-                    lang,
-                    timeout,
-                ) {
-                    Ok(r) if r.timed_out => SandboxOutput {
-                        status: 200,
-                        body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
-                    },
-                    Ok(r) if !r.success => {
-                        let msg = if !r.stderr.trim().is_empty() {
-                            r.stderr.trim()
-                        } else {
-                            r.stdout.trim()
-                        };
-                        SandboxOutput {
-                            status: 200,
-                            body_json: format!(
-                                "{{\"ok\":false,\"elapsed_ms\":{:.2},\"output\":{}}}",
-                                r.elapsed_ms,
-                                json::escape_str(msg)
-                            ),
-                        }
+                    ];
+                    if enable_host {
+                        args.push("--wasm-host");
                     }
-                    Ok(r) => match fs::read(&out_wasm) {
-                        Ok(bytes) => {
-                            let b64 = encode_base64(&bytes);
+                    args.push("-o");
+                    args.push(&out_wasm_arg);
+                    args.push(&src_arg);
+                    match run_with_timeout(nokymac, &args, &workdir, lang, timeout) {
+                        Ok(r) if r.timed_out => SandboxOutput {
+                            status: 200,
+                            body_json: "{\"ok\":false,\"error\":\"timeout\"}".into(),
+                        },
+                        Ok(r) if !r.success => {
+                            let msg = if !r.stderr.trim().is_empty() {
+                                r.stderr.trim()
+                            } else {
+                                r.stdout.trim()
+                            };
                             SandboxOutput {
                                 status: 200,
                                 body_json: format!(
-                                    "{{\"ok\":true,\"elapsed_ms\":{:.2},\"wasm_bytes\":{},\"wasm_base64\":{}}}",
+                                    "{{\"ok\":false,\"elapsed_ms\":{:.2},\"output\":{}}}",
                                     r.elapsed_ms,
-                                    bytes.len(),
-                                    json::escape_str(&b64)
+                                    json::escape_str(msg)
                                 ),
                             }
                         }
+                        Ok(r) => match fs::read(&out_wasm) {
+                            Ok(bytes) => {
+                                let b64 = encode_base64(&bytes);
+                                SandboxOutput {
+                                    status: 200,
+                                    body_json: format!(
+                                        "{{\"ok\":true,\"elapsed_ms\":{:.2},\"wasm_bytes\":{},\"wasm_base64\":{},\"host_bridge\":{}}}",
+                                        r.elapsed_ms,
+                                        bytes.len(),
+                                        json::escape_str(&b64),
+                                        enable_host
+                                    ),
+                                }
+                            }
+                            Err(e) => SandboxOutput {
+                                status: 500,
+                                body_json: format!(
+                                    "{{\"ok\":false,\"error\":{}}}",
+                                    json::escape_str(&format!(
+                                        "failed to read compiled wasm: {}",
+                                        e
+                                    ))
+                                ),
+                            },
+                        },
                         Err(e) => SandboxOutput {
                             status: 500,
                             body_json: format!(
                                 "{{\"ok\":false,\"error\":{}}}",
-                                json::escape_str(&format!("failed to read compiled wasm: {}", e))
+                                json::escape_str(&e)
                             ),
                         },
-                    },
-                    Err(e) => SandboxOutput {
-                        status: 500,
-                        body_json: format!("{{\"ok\":false,\"error\":{}}}", json::escape_str(&e)),
-                    },
+                    }
                 }
             }
-        },
+        }
         "inspect" => run_simple_json(
             nokymac,
             &["--lang", lang, "inspect", "--json", &src_arg],
