@@ -11,7 +11,7 @@
 </p>
 
 > [!CAUTION]
-> **Experimental Pre-1.0 Status (`nokymac v0.9.0-alpha.1`):** Nokyma itself is pre-1.0 and currently closing Gate 1 P0 defects ([`nokyma#253`](https://github.com/nokyma-lang/nokyma/issues/253) ambient capability minting, [`nokyma#254`](https://github.com/nokyma-lang/nokyma/issues/254) return-path soundness). In this Playground, untrusted code isolation relies on **Linux OS kernel boundaries (`seccomp-bpf` + unprivileged namespaces + Landlock)** documented in [`THREAT_MODEL.md`](THREAT_MODEL.md)—**not** on compiler capabilities alone. For public deployments, always run inside an isolated container/VM with cgroup quotas and no access to internal networks. Native ELF execution (`POST /api/lang/native`) remains **disabled by default** (`HTTP 403`) unless explicitly opted-in via `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
+> **Experimental Pre-1.0 Status (`nokymac v0.9.0-alpha.2`):** Phase 61 closed P0-1 (`nokyma#253` ambient capability minting) and P0-2 (`nokyma#254` return-path soundness), while remaining Gate 1 protocol/HTTP blockers (`nokyma#257`–`#259`) and external security audits remain open. In this Playground, untrusted code isolation continues to rely on **Linux OS kernel boundaries (`seccomp-bpf` + unprivileged namespaces + Landlock)** documented in [`THREAT_MODEL.md`](THREAT_MODEL.md)—**not** on compiler capabilities alone. For public deployments, always run inside an isolated container/VM with cgroup quotas and no access to internal networks. Native ELF execution (`POST /api/lang/native`) remains **disabled by default** (`HTTP 403`) unless explicitly opted-in via `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
 
 Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive web UI for [**Nokyma (`nokyma-lang/nokyma`)**](https://github.com/nokyma-lang/nokyma).
 
@@ -50,7 +50,7 @@ docker run -p 8090:8090 nokyma-playground
 
 ## Related Repositories & Wikis
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) ([Wiki](https://github.com/nokyma-lang/nokyma/wiki)) — Core compiler (`nokymac v0.9.0-alpha.1` pre-1.0), 13 workspace crates, MCP/A2A server, WASM host policy, and Gate 1–3 Roadmap.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) ([Wiki](https://github.com/nokyma-lang/nokyma/wiki)) — Core compiler (`nokymac v0.9.0-alpha.2` pre-1.0), 13 workspace crates, MCP/A2A server, WASM host policy, and Gate 1–3 Roadmap.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) ([Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki)) — Experimental reference prototypes (PetShop CQRS, WASM plugin sandbox, polyglot MCP/A2A).
 
 ## License
