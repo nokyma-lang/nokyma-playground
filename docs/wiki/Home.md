@@ -3,7 +3,7 @@
 Welcome to the **`nokyma-playground`** Wiki (maintained as Docs-as-Code in [`docs/wiki/`](https://github.com/nokyma-lang/nokyma-playground/tree/main/docs/wiki) and auto-synced on every push to `main`).
 
 > [!CAUTION]
-> **Security Boundary Clarification:** Nokyma (`v0.10.0-alpha.1`) is experimental pre-1.0 (Phases 61–62 closed all reproduced Gate 1 P0s `#253`/`#254`/`#257`/`#258` and P1-5 `#259`; Gate 1 exit benchmark and Gate 2 external audit remain pending). This Playground isolates untrusted code execution using **Linux OS kernel mechanisms (`seccomp-bpf` + unprivileged namespaces + Landlock)**—never relying on compiler capabilities alone. See [Security & Threat Model](Security-and-Threat-Model).
+> **Security Boundary Clarification:** Nokyma (`v0.10.0-alpha.2`) is experimental pre-1.0 (Phases 61–62 closed all reproduced Gate 1 P0s `#253`/`#254`/`#257`/`#258` and P1-5 `#259`; Gate 1 exit benchmark and Gate 2 external audit remain pending). This Playground isolates untrusted code execution using **Linux OS kernel mechanisms (`seccomp-bpf` + unprivileged namespaces + Landlock)**—never relying on compiler capabilities alone. See [Security & Threat Model](Security-and-Threat-Model).
 
 ---
 
