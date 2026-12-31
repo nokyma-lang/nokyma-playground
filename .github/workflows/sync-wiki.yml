@@ -1,0 +1,54 @@
+name: Sync GitHub Wiki
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/wiki/**"
+      - ".github/workflows/sync-wiki.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "sync-wiki-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  sync-wiki:
+    name: Sync docs/wiki to GitHub Wiki
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Clone GitHub Wiki repository
+        id: clone-wiki
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki-repo; then
+            echo "::warning::GitHub Wiki repository (${GITHUB_REPOSITORY}.wiki.git) is not initialized yet."
+            echo "initialized=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "initialized=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sync docs/wiki/*.md and push
+        if: steps.clone-wiki.outputs.initialized == 'true'
+        run: |
+          set -euo pipefail
+          find wiki-repo -maxdepth 1 -type f -name '*.md' -delete
+          cp docs/wiki/*.md wiki-repo/
+          cd wiki-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki is already up to date."
+            exit 0
+          fi
+          git commit -m "docs(wiki): sync from docs/wiki (${GITHUB_SHA::7})"
+          git push origin HEAD

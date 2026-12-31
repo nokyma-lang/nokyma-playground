@@ -2,10 +2,16 @@
 
 <p align="center"><img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="180" /></p>
 
-# Nokyma Web Playground (`nokyma-playground` — Gate B Hardened)
+# Nokyma Web Playground (`nokyma-playground` v0.7.0 · Experimental · Pre-1.0)
 
-> [!NOTE]
-> **Security Architecture:** See [`THREAT_MODEL.md`](THREAT_MODEL.md) for the full trust-boundary model separating static capability auditing from OS kernel isolation. For public internet deployments, run inside an isolated container/VM with cgroup quotas and no access to internal networks. Native ELF execution (`POST /api/lang/native`) remains **disabled by default** (`HTTP 403`) unless explicitly opted-in via `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
+<p align="center">
+  <a href="https://github.com/nokyma-lang/nokyma-playground/wiki"><strong>📖 Playground Wiki</strong></a> ·
+  <a href="https://github.com/nokyma-lang/nokyma/wiki">Core Nokyma Wiki</a> ·
+  <a href="https://github.com/nokyma-lang/nokyma-examples/wiki">Examples Wiki</a>
+</p>
+
+> [!CAUTION]
+> **Experimental Pre-1.0 Status (`nokymac v0.9.0-alpha.1`):** Nokyma itself is pre-1.0 and currently closing Gate 1 P0 defects ([`nokyma#253`](https://github.com/nokyma-lang/nokyma/issues/253) ambient capability minting, [`nokyma#254`](https://github.com/nokyma-lang/nokyma/issues/254) return-path soundness). In this Playground, untrusted code isolation relies on **Linux OS kernel boundaries (`seccomp-bpf` + unprivileged namespaces + Landlock)** documented in [`THREAT_MODEL.md`](THREAT_MODEL.md)—**not** on compiler capabilities alone. For public deployments, always run inside an isolated container/VM with cgroup quotas and no access to internal networks. Native ELF execution (`POST /api/lang/native`) remains **disabled by default** (`HTTP 403`) unless explicitly opted-in via `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
 
 Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive web UI for [**Nokyma (`nokyma-lang/nokyma`)**](https://github.com/nokyma-lang/nokyma).
 
@@ -37,15 +43,15 @@ Standalone zero-dependency HTTP/1.1 server and embedded 8-language interactive w
 # Run locally (requires `nokymac` on PATH or NOKYMAC_BIN)
 NOKYMAC_BIN=/path/to/nokymac PLAYGROUND_BIND=127.0.0.1:8090 PETSHOP_URL=http://127.0.0.1:8080 cargo run --release
 
-# Or build standalone non-root multi-arch Docker image (amd64/arm64, pinned nokymac v3.0.0 + SHA-256)
+# Or build standalone non-root multi-arch Docker image (amd64/arm64)
 docker build -t nokyma-playground .
 docker run -p 8090:8090 nokyma-playground
 ```
 
-## Related Repositories
+## Related Repositories & Wikis
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Core compiler (`nokymac v3.0.0` Edition 2027 LTS), 13 workspace crates, MCP/A2A server, WASM host policy, and GitHub Releases.
-- [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS + PostgreSQL 16 + MongoDB 7, `agent_wasm_plugin/` zero-trust policy showcase, and polyglot A2A+MCP SDKs.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) ([Wiki](https://github.com/nokyma-lang/nokyma/wiki)) — Core compiler (`nokymac v0.9.0-alpha.1` pre-1.0), 13 workspace crates, MCP/A2A server, WASM host policy, and Gate 1–3 Roadmap.
+- [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) ([Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki)) — Experimental reference prototypes (PetShop CQRS, WASM plugin sandbox, polyglot MCP/A2A).
 
 ## License
 
