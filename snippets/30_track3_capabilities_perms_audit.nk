@@ -1,0 +1,22 @@
+// title: Track 3 (<5m): Zero-Ambient Capabilities & Static Perms
+// description: Guided How-To Track 3 — pure functions require 0 OS capabilities (PURE_COMPUTATION); inspect via `nokymac perms` or uncomment the ambient call to see P0-1 block it at compile time.
+
+type AmountCents = Int where value > 0
+
+/// Pure business logic: guaranteed by the compiler to touch ZERO files, sockets, or env vars.
+fn compute_invoice_total(subtotal: AmountCents, vat_pct: Int) -> Int
+    requires vat_pct >= 0 and vat_pct <= 50
+    ensures result >= subtotal
+{
+    let vat = (subtotal * vat_pct) / 100
+    return subtotal + vat
+}
+
+fn main() -> Int {
+    // Try uncommenting the next line to see P0-1 block ambient I/O at compile time:
+    // let stolen = fs_read_text(fs_sandbox("/etc"), "passwd")
+
+    let total = compute_invoice_total(25000, 21)
+    print("PURE_COMPUTATION verified -> invoice total = {total} cents (0 OS capabilities)")
+    return total
+}

@@ -1,0 +1,40 @@
+// title: Track 2 (<5m): Refinement Types & Immutable with
+// description: Guided How-To Track 2 — enforce domain invariants via where refinements and evolve structs immutably with `s with { ... }`.
+
+type PriceCents = Int where value > 0
+type NonEmptyName = String where value.length > 0
+
+struct Product {
+    sku: String,
+    name: NonEmptyName,
+    price_cents: PriceCents,
+    active: Bool
+}
+
+fn apply_discount(p: Product, discount_cents: Int) -> Result[Product, String]
+    requires discount_cents >= 0
+{
+    let next_price = p.price_cents - discount_cents
+    if next_price <= 0 {
+        return Result::Err("discounted price must stay positive")
+    }
+    // Functional struct update: original `p` stays immutable
+    return Result::Ok(p with { price_cents: next_price })
+}
+
+fn main() -> Int {
+    let original = Product { sku: "NK-01", name: "Nokyma Mug", price_cents: 1500, active: true }
+    match apply_discount(original, 300) {
+        Result::Ok(updated) => {
+            assert(original.price_cents == 1500, "original struct unchanged")
+            assert(updated.price_cents == 1200, "updated struct has new price")
+            print("Original: {original.name} = {original.price_cents}c")
+            print("Updated : {updated.name} = {updated.price_cents}c")
+            return updated.price_cents
+        },
+        Result::Err(err) => {
+            print("ERR: " + err)
+            return 0
+        }
+    }
+}

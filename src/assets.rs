@@ -120,6 +120,22 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "27_wasm_host_plugin_sandbox",
         raw: include_str!("../snippets/27_wasm_host_plugin_sandbox.nk"),
     },
+    SnippetDef {
+        id: "28_track1_zero_null_result_option",
+        raw: include_str!("../snippets/28_track1_zero_null_result_option.nk"),
+    },
+    SnippetDef {
+        id: "29_track2_refinements_with_update",
+        raw: include_str!("../snippets/29_track2_refinements_with_update.nk"),
+    },
+    SnippetDef {
+        id: "30_track3_capabilities_perms_audit",
+        raw: include_str!("../snippets/30_track3_capabilities_perms_audit.nk"),
+    },
+    SnippetDef {
+        id: "31_track4_typed_mcp_tool_server",
+        raw: include_str!("../snippets/31_track4_typed_mcp_tool_server.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.

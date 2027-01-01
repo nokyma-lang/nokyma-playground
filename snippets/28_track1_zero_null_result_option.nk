@@ -1,0 +1,48 @@
+// title: Track 1 (<5m): Zero-Null Result, Option & ?
+// description: Guided How-To Track 1 — explicit Option/Result error propagation with ? and exhaustive match (no null, no exceptions).
+
+fn find_discount_pct(tier: String) -> Option[Int] {
+    if tier == "gold" {
+        return Option::Some(15)
+    }
+    if tier == "silver" {
+        return Option::Some(5)
+    }
+    return Option::None
+}
+
+fn parse_positive_cents(raw: Int) -> Result[Int, String] {
+    if raw <= 0 {
+        return Result::Err("price_cents must be > 0")
+    }
+    return Result::Ok(raw)
+}
+
+fn quote_for_tier(raw_cents: Int, tier: String) -> Result[Int, String] {
+    let base = parse_positive_cents(raw_cents)?
+    let pct = match find_discount_pct(tier) {
+        Option::Some(p) => p,
+        Option::None => 0
+    }
+    return Result::Ok(base - (base * pct) / 100)
+}
+
+fn main() -> Int {
+    let gold = quote_for_tier(10000, "gold")
+    let guest = quote_for_tier(10000, "guest")
+    let invalid = quote_for_tier(-50, "gold")
+
+    match gold {
+        Result::Ok(v) => { print("gold quote = {v} cents") },
+        Result::Err(e) => { print("err: " + e) }
+    }
+    match guest {
+        Result::Ok(v) => { print("guest quote = {v} cents") },
+        Result::Err(e) => { print("err: " + e) }
+    }
+    match invalid {
+        Result::Ok(v) => { print("unexpected: {v}") },
+        Result::Err(e) => { print("rejected safely: " + e) }
+    }
+    return 0
+}

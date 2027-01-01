@@ -1,0 +1,21 @@
+// title: Track 4 (<5m): Typed MCP 2026-07-28 Tool Server (/// @mcp)
+// description: Guided How-To Track 4 — annotate pure functions with /// @mcp to auto-generate JSON Schemas from refinement types and serve via `nokymac mcp-serve`.
+
+type Quantity = Int where value >= 1 and value <= 1000
+type UnitPriceCents = Int where value >= 0
+
+/// @mcp Calculate line-item total in exact integer cents with 21% VAT
+fn quote_line_total(qty: Quantity, unit_price_cents: UnitPriceCents) -> Int
+    ensures result >= 0
+{
+    let subtotal = qty * unit_price_cents
+    let vat = (subtotal * 21) / 100
+    return subtotal + vat
+}
+
+fn main() -> Int {
+    let total = quote_line_total(4, 1250)
+    assert(total == 6050, "4 * 12.50 EUR + 21% VAT = 60.50 EUR")
+    print("MCP tool quote_line_total(4, 1250) = {total} cents")
+    return total
+}
