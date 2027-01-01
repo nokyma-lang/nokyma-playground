@@ -144,3 +144,31 @@ fn test_proxy_caps_unbounded_body_without_content_length() {
         "proxy must cap responses without Content-Length at 2 MiB"
     );
 }
+
+#[test]
+fn test_in_app_docs_portal_matches_pinned_compiler_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dockerfile = fs::read_to_string(root.join("Dockerfile")).expect("read Dockerfile");
+    let pinned_ver = dockerfile
+        .lines()
+        .find_map(|l| l.strip_prefix("ARG NOKYMA_VERSION="))
+        .expect("Dockerfile must pin ARG NOKYMA_VERSION")
+        .trim();
+    let docs_html = fs::read_to_string(root.join("web/docs.html")).expect("read web/docs.html");
+    assert!(
+        docs_html.contains(pinned_ver),
+        "web/docs.html must reference pinned compiler version {pinned_ver}"
+    );
+    for forbidden in [
+        "v3.0.0",
+        "Edition 2027 LTS",
+        "349 stdlib primitives",
+        "/.well-known/agent.json",
+        "/a2a/tasks/send",
+    ] {
+        assert!(
+            !docs_html.contains(forbidden),
+            "web/docs.html must not contain stale claim: {forbidden}"
+        );
+    }
+}

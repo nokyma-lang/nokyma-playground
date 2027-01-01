@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nokyma-doc — Interactive API &amp; Language Reference (v3.0.0)</title>
+  <title>nokyma-doc — Interactive API &amp; Language Reference (v0.10.0-beta.2 · Pre-1.0)</title>
   <link rel="icon" href="/logo.jpeg" />
   <link rel="stylesheet" href="/app.css" />
   <style>
@@ -25,13 +25,13 @@
     <div class="brand">
       <img src="/logo.jpeg" alt="Nokyma" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.12);" />
       <div>
-        <h1>nokyma-doc (v3.0.0)</h1>
-        <span class="brand-sub">Javadoc-Style API Reference &amp; Edition 2027 LTS Guide</span>
+        <h1>nokyma-doc (v0.10.0-beta.2)</h1>
+        <span class="brand-sub">Interactive API Reference · Experimental Pre-1.0 (Linux Kernel Isolated Playground)</span>
       </div>
     </div>
     <div class="topbar-controls">
       <a class="btn btn-ghost" href="/">← Back to Playground</a>
-      <a class="btn btn-primary" href="/?tab=lab&amp;snippet=26_wasm_float_adt_plugins">Open Browser WASM</a>
+      <a class="btn btn-primary" href="/?tab=lab&amp;snippet=28_track1_zero_null_result_option">▶ Start 5-Min Guided Tracks</a>
     </div>
   </header>
 
@@ -39,15 +39,29 @@
     <section class="docs-hero">
       <div>
         <h2 style="margin:0 0 0.25rem;">Interactive Standard Library &amp; Agent API Portal</h2>
-        <p style="margin:0;opacity:0.8;">349 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes in 8 languages · Edition 2027 LTS (<code>v3.0.0</code>) · Click <strong>Open in Playground</strong> on any module to run live.</p>
+        <p style="margin:0;opacity:0.8;">344 stdlib primitives · 14 <code>std/*.nk</code> modules · 56 diagnostic codes (EN/ES active) · <strong><code>v0.10.0-beta.2</code></strong> (Experimental · Pre-1.0) · Click <strong>Open in Playground</strong> on any module to run live.</p>
       </div>
-      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. wasm, policy, ast, gym, eval, gbnf, patch, a2a)..." aria-label="Filter docs" />
+      <input id="doc-filter" class="docs-search" type="search" placeholder="Filter modules, functions, CLI (e.g. perms, mcp, a2a, wasm, with, ast, patch)..." aria-label="Filter docs" />
     </section>
 
     <div id="docs-grid" class="docs-grid">
-      <article class="doc-card" data-tags="wasm policy audit jsonl unified budgets max_steps max_memory_bytes untrusted agent v2.9 v3.0">
-        <h3><span>WASM Host Policy, Audit Log &amp; Unified Budgets</span><span class="doc-badge">v3.0</span></h3>
-        <p>Execute untrusted agent-generated WASM under fail-closed <code>nokyma.wasm_policy.v1</code> capability approval, structured JSONL audit logging, and unified <code>max_steps</code> + <code>max_memory_bytes</code> budgets shared with <code>BytecodeVm</code>.</p>
+      <article class="doc-card" data-tags="tracks quickstart how-to result option where with perms mcp guided beginner v0.10">
+        <h3><span>Guided How-To Tracks (&lt;5 min)</span><span class="doc-badge">v0.10-beta</span></h3>
+        <p>Learn Nokyma interactively with 4 guided tracks synced with the Wiki: Zero-Null <code>Result</code>/<code>Option</code>/<code>?</code>, <code>where</code> refinements + immutable <code>s with { ... }</code>, P0-1 root-only capabilities + <code>nokymac perms</code>, and typed <code>/// @mcp</code> tools.</p>
+        <pre class="doc-sigs">nokymac check --fix app.nk
+nokymac perms app.nk --json --fail-on-escalation baseline.json
+nokymac test app.nk</pre>
+        <div class="doc-actions">
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=28_track1_zero_null_result_option">▶ Track 1: Result/Option</a>
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=29_track2_refinements_with_update">▶ Track 2: with/where</a>
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=30_track3_capabilities_perms_audit">▶ Track 3: Perms</a>
+          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=31_track4_typed_mcp_tool_server">▶ Track 4: MCP</a>
+        </div>
+      </article>
+
+      <article class="doc-card" data-tags="wasm policy audit jsonl unified budgets max_steps max_memory_bytes untrusted agent v0.10">
+        <h3><span>WASM Host Policy, Audit Log &amp; Unified Budgets</span><span class="doc-badge">v0.10-beta</span></h3>
+        <p>Execute pure WASM modules under fail-closed <code>nokyma.wasm_policy.v1</code> capability approval, structured JSONL audit logging, and unified <code>max_steps</code> + <code>max_memory_bytes</code> budgets shared with <code>BytecodeVm</code>. (In this Playground, OS-level isolation uses Linux <code>seccomp-bpf</code> + namespaces + Landlock.)</p>
         <pre class="doc-sigs">nokymac build --target wasm --wasm-policy policy.json -o plugin.wasm plugin.nk
 nokymac wasm-policy run plugin.wasm --policy policy.json --audit-log audit.jsonl --json</pre>
         <div class="doc-actions">
@@ -55,9 +69,9 @@ nokymac wasm-policy run plugin.wasm --policy policy.json --audit-log audit.jsonl
         </div>
       </article>
 
-      <article class="doc-card" data-tags="ast v3 json full from-json patch insert_stmt replace_expr wrap_try gym eval gbnf llamacpp ollama vllm v2.7 v2.8 v3.0">
-        <h3><span>Deep AST v3, Statement Patch, Gym &amp; GBNF</span><span class="doc-badge">v3.0</span></h3>
-        <p>Full expression trees + resolved types in <code>nokyma.ast.v3</code>, roundtrip <code>ast --from-json</code>, atomic <code>insert_stmt</code>/<code>replace_expr</code>/<code>wrap_try</code> patches, 104-task <strong>Nokyma Gym</strong> (<code>nokymac eval</code>), and CI-validated GBNF adapters for llama.cpp/Ollama/vLLM.</p>
+      <article class="doc-card" data-tags="ast json full from-json patch insert_stmt replace_expr wrap_try gym eval gbnf llamacpp ollama vllm">
+        <h3><span>Deep AST, Statement Patch, Gym &amp; GBNF</span><span class="doc-badge">v0.10-beta</span></h3>
+        <p>Full expression trees + resolved types in <code>nokyma.ast.v3</code>, roundtrip <code>ast --from-json</code>, atomic <code>insert_stmt</code>/<code>replace_expr</code>/<code>wrap_try</code> patches, <code>nokymac eval</code>, and GBNF adapters for llama.cpp/Ollama/vLLM.</p>
         <pre class="doc-sigs">nokymac ast --json --full app.nk
 nokymac eval evals/gym/tasks.jsonl
 nokymac grammar --gbnf</pre>
@@ -66,19 +80,19 @@ nokymac grammar --gbnf</pre>
         </div>
       </article>
 
-      <article class="doc-card" data-tags="edition 2027 interpolation tuples index assign spec conformance governance adr-001 fast io v2.5 v2.6 v3.0">
-        <h3><span>Edition 2027 Ergonomics, Formal Spec &amp; Fast I/O</span><span class="doc-badge">v3.0</span></h3>
-        <p>Expression string interpolation (<code>"{i + 1}"</code>), tuple destructuring (<code>let (a, _, c) = ...</code>), index assignment (<code>m[k] = v</code>, <code>xs[i] = v</code>), formal Edition 2027 spec + conformance suite, and <strong>0.79× Go</strong> HTTP+TX throughput (<code>ADR-001</code>).</p>
-        <pre class="doc-sigs">let (a, _, c) = (7, "skip", 35)
-m["total"] = a + c
-let s = "sum={m[\"total\"]}"</pre>
+      <article class="doc-card" data-tags="ergonomics interpolation tuples with index assign spec conformance swissmap">
+        <h3><span>Zero-Shot Ergonomics, Immutable <code>with</code> &amp; Auto-Fix</span><span class="doc-badge">v0.10-beta</span></h3>
+        <p>Expression string interpolation (<code>"{i + 1}"</code>), functional struct update (<code>s with { field: val }</code>), tuple destructuring, <code>Map</code>/<code>List</code> UFCS, and 0-turn <code>nokymac check --fix</code> for <code>!</code>, <code>&amp;&amp;</code>/<code>||</code>, single quotes, and <code>module::X</code>.</p>
+        <pre class="doc-sigs">let next = item with { price_cents: 1200 }
+let (a, _, c) = (7, "skip", 35)
+let s = "sum={a + c}"</pre>
         <div class="doc-actions">
           <a class="btn-open-pg" href="/?tab=lab&amp;snippet=25_verify_and_ergonomics">▶ Open in Playground</a>
         </div>
       </article>
 
-      <article class="doc-card" data-tags="wasm browser float adt match host_log host_call plugins v2.2 v2.4">
-        <h3><span>Browser WASM: Float, ADTs &amp; Host Plugins</span><span class="doc-badge">v2.4+</span></h3>
+      <article class="doc-card" data-tags="wasm browser float adt match host_log host_call plugins">
+        <h3><span>Browser WASM: Float, ADTs &amp; Host Plugins</span><span class="doc-badge">WASM</span></h3>
         <p>Deterministic WebAssembly with IEEE-754 <code>Float</code>, tagged <code>Option</code>/<code>Result</code>/user ADTs + exhaustive <code>match</code>, and optional <code>--wasm-host</code> (<code>host_log</code>, <code>host_call</code>, <code>__nk_alloc</code>). Runs client-side in this Playground via <code>WebAssembly.instantiate</code>.</p>
         <pre class="doc-sigs">nokymac build --target wasm app.nk -o app.wasm
 nokymac build --target wasm --wasm-host plugin.nk</pre>
@@ -87,30 +101,19 @@ nokymac build --target wasm --wasm-host plugin.nk</pre>
         </div>
       </article>
 
-      <article class="doc-card" data-tags="ergonomics assert ok err some none ufcs map list fix boolean v2.1 v2.4">
-        <h3><span>AI-First Ergonomics &amp; Auto-Fix</span><span class="doc-badge">v2.4</span></h3>
-        <p>Zero-turn agent ergonomics: 1-arg <code>assert(cond)</code>, unqualified <code>Ok</code>/<code>Err</code>/<code>Some</code>/<code>None</code>, <code>Map</code>/<code>List</code> UFCS (<code>m.set(k, v)</code>, <code>xs.push(x)</code>), and automatic <code>--fix</code> for <code>&amp;&amp;</code>/<code>||</code>/<code>!</code>.</p>
-        <pre class="doc-sigs">assert(total &gt; 0)
-let r = Ok(42)
-rates = rates.set("vip", 20)</pre>
-        <div class="doc-actions">
-          <a class="btn-open-pg" href="/?tab=lab&amp;snippet=25_verify_and_ergonomics">▶ Open in Playground</a>
-        </div>
-      </article>
-
-      <article class="doc-card" data-tags="pkg install semver ed25519 lockfile npm mcp ghcr sse macaroon v2.3 v2.4">
-        <h3><span>SemVer pkg install &amp; SSE/Macaroon A2A</span><span class="doc-badge">v2.4</span></h3>
-        <p>Install Ed25519-signed packages via <code>nokymac pkg install name@^1.0.0</code>, stream A2A/MCP events over <code>text/event-stream</code> SSE with Bearer/Macaroon auth, or launch via <code>npx @nokyma/mcp</code>.</p>
-        <pre class="doc-sigs">nokymac pkg install mathlib@^1.0.0 --registry ./reg
-nokymac mcp-serve agent.nk --http :8085 --auth-key secret</pre>
+      <article class="doc-card" data-tags="pkg install semver ed25519 lockfile npm mcp 2026-07-28 a2a 1.0 macaroon">
+        <h3><span>Unified MCP 2026-07-28, A2A 1.0 &amp; Signed Packages</span><span class="doc-badge">MCP / A2A</span></h3>
+        <p>Serve typed MCP <code>2026-07-28</code> tools (<code>POST /mcp</code>) and A2A <code>1.0</code> discovery (<code>/.well-known/agent-card.json</code>, <code>SendMessage</code>/<code>GetTask</code>/<code>CancelTask</code>) on loopback <code>127.0.0.1</code> by default, or verify Ed25519 packages with fail-closed <code>--allow-caps</code>.</p>
+        <pre class="doc-sigs">nokymac pkg verify lib.nk --allow-caps PURE_COMPUTATION
+nokymac mcp-serve agent.nk --http 127.0.0.1:8085</pre>
         <div class="doc-actions">
           <a class="btn-open-pg" href="/?tab=lab&amp;snippet=21_a2a_http_and_discovery">▶ Open A2A Snippet</a>
         </div>
       </article>
 
-      <article class="doc-card" data-tags="wasm linear memory string list struct bump allocator backends ir_vm v2.0">
-        <h3><span>WASM Linear Memory &amp; 4 Backends</span><span class="doc-badge">v2.0</span></h3>
-        <p>Standalone WebAssembly 1.0 MVP emitter with linear memory (4..256 pages), bump allocator, <code>String</code>/<code>List</code>/<code>struct</code> support, and fuel metering. Legacy <code>ir_vm</code> retired and unified into <code>bytecode_vm</code>.</p>
+      <article class="doc-card" data-tags="wasm linear memory string list struct bump allocator backends">
+        <h3><span>4-Backend Compatibility Matrix</span><span class="doc-badge">Backends</span></h3>
+        <p>Enterprise I/O (<code>pg_*</code>, <code>mongo_*</code>, HTTP/TLS) runs on <code>bytecode_vm</code> (344 primitives); <code>c_aot</code> (74), <code>rust_emit</code> (48), and <code>wasm</code> (8 + linear memory) support pure/compute subsets verified at compile time via <code>nokymac check --target</code>.</p>
         <pre class="doc-sigs">nokymac build --target wasm -o app.wasm app.nk
 nokymac backends --json
 // Active: bytecode_vm, c_aot, rust_emit, wasm</pre>
@@ -156,7 +159,7 @@ fn a2a_negotiate_macaroon(key: String, id: String, agent: DiscoveredAgent, metho
 
       <article class="doc-card" data-tags="std/mcp.nk mcp-serve http agent-card json-rpc tools">
         <h3><span>std/mcp.nk &amp; Streamable HTTP</span><span class="doc-badge">MCP + A2A</span></h3>
-        <p>Zero-boilerplate MCP JSON-RPC 2.0 over stdio or HTTP (<code>POST /mcp</code>, <code>GET /.well-known/agent.json</code>, <code>POST /a2a/tasks/send</code>) with typed <code>json_decode[T]</code>.</p>
+        <p>Zero-boilerplate MCP <code>2026-07-28</code> JSON-RPC 2.0 over stdio or HTTP (<code>POST /mcp</code>) and A2A <code>1.0</code> (<code>GET /.well-known/agent-card.json</code>, <code>POST /a2a</code>) with typed <code>json_decode[T]</code>.</p>
         <pre class="doc-sigs">nokymac mcp-serve app.nk --http :8085
 nokymac agent-card app.nk --url https://...
 nokymac impact app.nk --symbol fn_name --json</pre>
