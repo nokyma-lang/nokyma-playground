@@ -11,7 +11,7 @@
 </p>
 
 > [!CAUTION]
-> **Estado Experimental Pre-1.0 (`nokymac v0.10.0-beta.1`):** Las Fases 61–62 cerraron todos los defectos P0 reproducidos (`#253`, `#254`, `#257`, `#258`) y P1-5 (`#259`), quedando pendientes la salida de Puerta 1 (benchmark multi-modelo) y la auditoría externa de Puerta 2. En este Playground, el aislamiento de código no confiable sigue dependiendo de las **fronteras de kernel Linux (`seccomp-bpf` + namespaces sin privilegios + Landlock)** descritas en [`THREAT_MODEL.md`](THREAT_MODEL.md), **no** solo de las capacidades del compilador. Para despliegues públicos, ejecuta siempre dentro de un contenedor/VM aislado con cuotas cgroup y sin acceso a redes internas. La ejecución nativa ELF (`POST /api/lang/native`) permanece **desactivada por defecto** (`HTTP 403`) salvo opt-in explícito con `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
+> **Estado Experimental Pre-1.0 (`nokymac v0.10.0-beta.2`):** Las Fases 61–62 cerraron todos los defectos P0 reproducidos (`#253`, `#254`, `#257`, `#258`) y P1-5 (`#259`), quedando pendientes la salida de Puerta 1 (benchmark multi-modelo) y la auditoría externa de Puerta 2. En este Playground, el aislamiento de código no confiable sigue dependiendo de las **fronteras de kernel Linux (`seccomp-bpf` + namespaces sin privilegios + Landlock)** descritas en [`THREAT_MODEL.md`](THREAT_MODEL.md), **no** solo de las capacidades del compilador. Para despliegues públicos, ejecuta siempre dentro de un contenedor/VM aislado con cuotas cgroup y sin acceso a redes internas. La ejecución nativa ELF (`POST /api/lang/native`) permanece **desactivada por defecto** (`HTTP 403`) salvo opt-in explícito con `NOKYMA_PLAYGROUND_ALLOW_NATIVE=1`.
 
 Servidor HTTP/1.1 sin dependencias externas e interfaz web interactiva embebida en 8 idiomas para [**Nokyma (`nokyma-lang/nokyma`)**](https://github.com/nokyma-lang/nokyma).
 
@@ -50,7 +50,7 @@ docker run -p 8090:8090 nokyma-playground
 
 ## Repositorios y Wikis Relacionados
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) ([Wiki](https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES)) — Compilador núcleo (`nokymac v0.10.0-beta.1` pre-1.0), 13 crates de workspace, servidor MCP `2026-07-28` / A2A `1.0` y Roadmap Puertas 1–3.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) ([Wiki](https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES)) — Compilador núcleo (`nokymac v0.10.0-beta.2` pre-1.0), 13 crates de workspace, servidor MCP `2026-07-28` / A2A `1.0` y Roadmap Puertas 1–3.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) ([Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki/Inicio-ES)) — Prototipos experimentales de referencia (PetShop CQRS, sandbox WASM y MCP/A2A políglota).
 
 ## Licencia
