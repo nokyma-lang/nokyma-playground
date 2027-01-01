@@ -13,7 +13,7 @@ fn main() -> String {
     print("JPY (ja-JP): " + money_format("ja-JP", in_jpy, "symbol"))
     print("Date (de-DE): " + i18n_format_date("de-DE", now_ms, "Europe/Berlin", "full"))
     print("Date (ja-JP): " + i18n_format_date("ja-JP", now_ms, "Asia/Tokyo", "full"))
-    print("Plural (en-US): " + i18n_format_message("en-US", "{n, plural, =0 {no pets} one {# pet} other {# pets}}", "{\"n\":3}"))
+    print("Plural (en-US): " + i18n_format_message("en-US", "{{n, plural, =0 {{no pets}} one {{# pet}} other {{# pets}}}}", "{\"n\":3}"))
     print("Negotiated: " + i18n_negotiate_lang("fr-CA;q=0.9, es;q=0.8", ["en", "es", "fr"], "en"))
 
     return money_format("es-ES", with_vat, "symbol")
