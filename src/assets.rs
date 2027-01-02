@@ -136,6 +136,10 @@ pub const SNIPPETS: &[SnippetDef] = &[
         id: "31_track4_typed_mcp_tool_server",
         raw: include_str!("../snippets/31_track4_typed_mcp_tool_server.nk"),
     },
+    SnippetDef {
+        id: "32_json_integers",
+        raw: include_str!("../snippets/32_json_integers.nk"),
+    },
 ];
 
 /// Serializes all embedded snippets as a JSON array for `GET /api/meta`.

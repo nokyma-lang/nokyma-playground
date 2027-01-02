@@ -13,3 +13,8 @@
 - [README en Español](https://github.com/nokyma-lang/nokyma-playground/blob/main/README.es.md)
 - [Wiki Principal de Nokyma (ES)](https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES)
 - [Wiki de Ejemplos (ES)](https://github.com/nokyma-lang/nokyma-examples/wiki/Inicio-ES)
+
+
+## Enteros JSON · VM de v0.10.0-beta.4
+
+Ejecuta [el ejemplo](https://github.com/nokyma-lang/nokyma-playground/blob/main/snippets/32_json_integers.nk) con `nokymac run snippets/32_json_integers.nk`. Debe mostrar el identificador `9007199254740993` como texto y `1000` céntimos a partir de `1e3`. Conserva los identificadores externos como texto. El compilador nativo de esta versión interpreta mal el exponente. Sigue la corrección en [core #289](https://github.com/nokyma-lang/nokyma/issues/289).

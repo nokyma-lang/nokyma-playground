@@ -1,0 +1,15 @@
+// title: JSON integers and amounts in cents
+// description: Read a whole amount in exponent notation and keep an external ID as text.
+fn main() -> Int {
+    let payload = "{\"id\":\"9007199254740993\",\"price_cents\":1e3}"
+    return match json_parse(payload) {
+        JsonParseResult::JsonOk(doc) => {
+            let id = jdoc_str(doc, "id")
+            let cents = jdoc_int(doc, "price_cents")
+            print(id)
+            print(to_string(cents))
+            cents
+        },
+        JsonParseResult::JsonInvalid(_) => -1
+    }
+}

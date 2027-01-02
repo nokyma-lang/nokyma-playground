@@ -16,3 +16,4 @@ Synced 1:1 with the [`nokyma` Wiki How-Tos](https://github.com/nokyma-lang/nokym
 | `29_track2_refinements_with_update` | **Track 2:** Refinement Types (`where`) & Immutable `with` | [Cheatsheet: TS / Python / Rust → Nokyma](https://github.com/nokyma-lang/nokyma/wiki/How-To-Cheatsheet-from-TS-Python-Rust) |
 | `30_track3_capabilities_perms_audit` | **Track 3:** Zero-Ambient Capabilities & Static `perms` | [CI Perms Gates & Executor SDKs](https://github.com/nokyma-lang/nokyma/wiki/How-To-CI-Perms-and-Executor-SDKs) |
 | `31_track4_typed_mcp_tool_server` | **Track 4:** Typed MCP `2026-07-28` Tool Server (`/// @mcp`) | [Build an MCP Server (`2026-07-28`)](https://github.com/nokyma-lang/nokyma/wiki/How-To-Build-an-MCP-Server) |
+| `32_json_integers` | JSON amounts in cents and external IDs (VM) | [Integer parity](https://github.com/nokyma-lang/nokyma/issues/289) |

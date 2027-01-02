@@ -15,3 +15,8 @@ Welcome to the **`nokyma-playground`** Wiki (maintained as Docs-as-Code in [`doc
 | [Deploy Local & Cloud Run](Deploy-Local-and-Cloud-Run) | Running locally on `127.0.0.1` or deploying to isolated container/Cloud Run environments. |
 | [WASM Host & Snippets](WASM-Host-and-Snippets) | Client-side WASM runner, AST/Patch inspector, and snippet maintenance policy (EN + ES primary). |
 | [🇪🇸 Inicio (Español)](Inicio-ES) | Resumen y enlaces en español. |
+
+
+## JSON integers · VM on v0.10.0-beta.4
+
+Run [the example](https://github.com/nokyma-lang/nokyma-playground/blob/main/snippets/32_json_integers.nk) with `nokymac run snippets/32_json_integers.nk`. Expect ID `9007199254740993` as text and `1000` cents from `1e3`. Preserve external IDs as strings. The pinned native compiler reads this exponent incorrectly. Follow [core #289](https://github.com/nokyma-lang/nokyma/issues/289) for candidate status.
