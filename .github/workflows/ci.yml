@@ -65,11 +65,27 @@ jobs:
           test -n "$SHA"
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
 
+      - name: Check pinned VM integer example and Wiki
+        run: |
+          grep -F "$NOKYMA_VERSION" docs/wiki/Home.md
+          grep -F "$NOKYMA_VERSION" docs/wiki/Inicio-ES.md
+          nokymac run snippets/32_json_integers.nk > /tmp/json-demo
+          grep -Fx '9007199254740993' /tmp/json-demo
+          grep -Fx '1000' /tmp/json-demo
+
       - name: Verify all Playground snippets with pinned nokymac
         run: |
           for f in snippets/*.nk; do
             case "$f" in
-              *contract_violation*|*use_after_move*|*non_exhaustive_match*|*capability_denied*)
+              *capability_denied*)
+                if nokymac --lang en check "$f" > /tmp/denied.log 2>&1; then
+                  echo "Expected the ambient capability constructor to be rejected"
+                  exit 1
+                fi
+                grep -F 'NK1001' /tmp/denied.log
+                grep -F 'fs_sandbox' /tmp/denied.log
+                ;;
+              *contract_violation*|*use_after_move*|*non_exhaustive_match*)
                 echo "Skipping intentional error demo: $f"
                 ;;
               *wasm_host_plugin*)
