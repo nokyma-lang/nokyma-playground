@@ -77,7 +77,15 @@ jobs:
         run: |
           for f in snippets/*.nk; do
             case "$f" in
-              *contract_violation*|*use_after_move*|*non_exhaustive_match*|*capability_denied*)
+              *capability_denied*)
+                if nokymac --lang en check "$f" > /tmp/denied.log 2>&1; then
+                  echo "Expected the ambient capability constructor to be rejected"
+                  exit 1
+                fi
+                grep -F 'NK1001' /tmp/denied.log
+                grep -F 'fs_sandbox' /tmp/denied.log
+                ;;
+              *contract_violation*|*use_after_move*|*non_exhaustive_match*)
                 echo "Skipping intentional error demo: $f"
                 ;;
               *wasm_host_plugin*)
